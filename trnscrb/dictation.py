@@ -707,9 +707,36 @@ def _ax_paste_frontmost() -> tuple[bool, int | None]:
 # at the caret — or replaces the selection, exactly like a real paste — with
 # no clipboard and no synthetic events. It is the first-choice delivery path:
 # whatever the user had on the clipboard is left untouched.
+#
+# The write must be verified, not trusted: some apps' text views accept an
+# AXSelectedText write, report success, and silently drop the text (verified
+# on terminal screens: the write returns 0 while the buffer is unchanged).
+# The field's AXValue is read around the write — an unchanged value proves
+# the write was dropped, and the caller then falls back to the clipboard-based
+# paths (the app's own Edit > Paste). Any app, not just the listed ones, is
+# caught by this check.
+
+# Only fields whose full value fits are verified: a truncated read would make
+# the before/after comparison meaningless. A terminal's screen buffer is
+# tens of KB; a multi-MB document is left to the write's reported success.
+_AX_VERIFY_BUF_SIZE = 1 << 20  # 1 MiB
 
 
-def _ax_insert_text(text: str) -> bool:
+def insert_landed(before: str | None, after: str | None) -> bool:
+    """True when an accepted AXSelectedText write demonstrably landed.
+
+    ``before``/``after`` are the field's AXValue read around the write
+    (None when the value could not be compared — unreadable, not a string,
+    or truncated). A changed value proves the text landed; an unchanged
+    value proves the write was silently dropped; an unknown state trusts
+    the write's reported success rather than risk a double paste.
+    """
+    if before is None or after is None:
+        return True
+    return before != after
+
+
+def _ax_insert_text(text: str) -> tuple[bool, str | None, str | None]:
     """Insert ``text`` at the caret of the focused text field.
 
     Sets AXSelectedText on the frontmost app's focused UI element via the
@@ -722,6 +749,11 @@ def _ax_insert_text(text: str) -> bool:
     the system-wide element: on the affected macOS 27.0 build the
     system-wide AXFocusedUIElement query returns kAXErrorCannotComplete
     (-25204) while the per-app query works.
+
+    Returns ``(performed, before_value, after_value)``: the field's AXValue
+    around the write (each None when it could not be verified). Callers
+    check :func:`insert_landed` — a write that claims success while leaving
+    the value unchanged was dropped and must not count as delivered.
     """
     import ctypes
 
@@ -729,7 +761,7 @@ def _ax_insert_text(text: str) -> bool:
         from AppKit import NSWorkspace
     except Exception:
         _log.debug("AppKit unavailable — AX insert skipped", exc_info=True)
-        return False
+        return False, None, None
 
     try:
         as_ = ctypes.cdll.LoadLibrary(
@@ -742,6 +774,13 @@ def _ax_insert_text(text: str) -> bool:
         # args — keep every CF value a raw pointer).
         cf.CFStringCreateWithCString.restype = ctypes.c_void_p
         cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint]
+        cf.CFStringGetCString.restype = ctypes.c_bool
+        cf.CFStringGetCString.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_long,
+            ctypes.c_uint,
+        ]
         as_.AXUIElementCreateApplication.restype = ctypes.c_void_p
         as_.AXUIElementCreateApplication.argtypes = [ctypes.c_uint32]
         as_.AXUIElementCopyAttributeValue.restype = ctypes.c_int
@@ -760,7 +799,7 @@ def _ax_insert_text(text: str) -> bool:
         app = NSWorkspace.sharedWorkspace().frontmostApplication()
         if app is None:
             _log.info("AX insert: no frontmost app")
-            return False
+            return False, None, None
         pid = app.processIdentifier()
         name = app.localizedName()
 
@@ -772,23 +811,50 @@ def _ax_insert_text(text: str) -> bool:
         )
         if err != 0 or not focused.value:
             _log.info("AX insert: no focused UI element on %s (err=%s)", name, err)
-            return False
+            return False, None, None
+
+        value_buf = ctypes.create_string_buffer(_AX_VERIFY_BUF_SIZE)
+
+        def field_value() -> str | None:
+            """The field's full AXValue, or None when it cannot be compared
+            (unreadable, not a string, or longer than the verification
+            buffer — a truncated read would make the comparison meaningless).
+            """
+            ref = ctypes.c_void_p()
+            if (
+                as_.AXUIElementCopyAttributeValue(
+                    focused.value,
+                    cf.CFStringCreateWithCString(None, b"AXValue", 0x08000100),
+                    ctypes.byref(ref),
+                )
+                != 0
+                or not ref.value
+            ):
+                return None
+            if not cf.CFStringGetCString(ref.value, value_buf, _AX_VERIFY_BUF_SIZE, 0x08000100):
+                return None
+            if len(value_buf.value) + 1 >= _AX_VERIFY_BUF_SIZE:
+                return None  # truncated — cannot verify
+            return value_buf.value.decode("utf-8")
+
+        before = field_value()
         err = as_.AXUIElementSetAttributeValue(
             focused.value,
             cf.CFStringCreateWithCString(None, b"AXSelectedText", 0x08000100),
             cf.CFStringCreateWithCString(None, text.encode("utf-8"), 0x08000100),
         )
         if err == 0:
+            after = field_value()
             _log.info(
                 "AX insert: text set directly in %s's focused field (clipboard untouched)",
                 name,
             )
-            return True
+            return True, before, after
         _log.info("AX insert: AXSelectedText write failed on %s (err=%s) — falling back", name, err)
-        return False
+        return False, None, None
     except Exception:
         _log.debug("AX insert failed", exc_info=True)
-        return False
+        return False, None, None
 
 
 def _pasteboard_has_items() -> bool | None:
@@ -872,6 +938,7 @@ def _prompt_accessibility_if_missing() -> None:
 _TERMINAL_BUNDLE_IDS = {
     "com.mitchellh.ghostty",  # Ghostty
     "com.calyx.terminal",  # Calyx (where the OpenCode TUI runs)
+    "com.superlogical.rex",  # Rex
     "com.apple.Terminal",  # Terminal.app
     "com.googlecode.iterm2",  # iTerm2
     "org.alacritty",  # Alacritty
@@ -882,19 +949,43 @@ _TERMINAL_BUNDLE_IDS = {
     "com.waveterm.waveterm",  # Wave
 }
 
+# Non-terminal apps with the same AX write problem. Qt-based chat clients
+# accept an AXSelectedText write, report success, and either drop the text
+# or insert it without updating their own composer state (the input field
+# stays in its "waiting for input" state, the send affordance never
+# activates) — the before/after value check in paste_text_to_active_app
+# cannot vouch for a write whose effect the app does not expose. They take
+# the Edit > Paste path, which goes through the app's own paste handler and
+# updates everything.
+_AX_UNRELIABLE_BUNDLE_IDS = {
+    "ru.keepcoder.Telegram",  # Telegram Desktop (Qt)
+    "ru.telegram.macdesktop",  # official Telegram Desktop (Qt)
+}
 
-def _frontmost_is_terminal() -> bool:
-    """True when the frontmost app is a terminal emulator (see above)."""
+
+def _frontmost_bundle_id() -> str:
+    """The frontmost app's bundle id, or "" when it cannot be read."""
     try:
         from AppKit import NSWorkspace
 
         app = NSWorkspace.sharedWorkspace().frontmostApplication()
         if app is None:
-            return False
-        return (app.bundleIdentifier() or "") in _TERMINAL_BUNDLE_IDS
+            return ""
+        return app.bundleIdentifier() or ""
     except Exception:
-        _log.debug("frontmost-terminal check failed", exc_info=True)
-        return False
+        _log.debug("frontmost-bundle check failed", exc_info=True)
+        return ""
+
+
+def _frontmost_is_terminal() -> bool:
+    """True when the frontmost app is a terminal emulator (see above)."""
+    return _frontmost_bundle_id() in _TERMINAL_BUNDLE_IDS
+
+
+def _frontmost_is_ax_unreliable() -> bool:
+    """True when the frontmost app's AX text writes cannot be trusted
+    (see _AX_UNRELIABLE_BUNDLE_IDS)."""
+    return _frontmost_bundle_id() in _AX_UNRELIABLE_BUNDLE_IDS
 
 
 def paste_text_to_active_app(text: str) -> tuple[bool, str]:
@@ -903,7 +994,9 @@ def paste_text_to_active_app(text: str) -> tuple[bool, str]:
     Paths, in order:
     1. Direct Accessibility insertion — set AXSelectedText on the focused
        field. Inserts at the caret like a real paste and touches the
-       clipboard not at all.
+       clipboard not at all. A write that reports success but leaves the
+       field's value unchanged was silently dropped and falls through to
+       the clipboard-based paths.
     2. Accessibility menu action — the clipboard holds the text while the
        frontmost app performs its own Edit > Paste (works while macOS's
        synthetic event injection is broken); the previous clipboard
@@ -917,15 +1010,30 @@ def paste_text_to_active_app(text: str) -> tuple[bool, str]:
     """
     if not text:
         return False, "empty text"
-    # 1) Direct insertion: no clipboard involved at all. Terminals are
-    # skipped — their text views report success for an AXSelectedText write
-    # while silently dropping the text, so they take the Edit > Paste path
-    # below (the terminal's own paste handler, with the clipboard restored
-    # straight after).
+    # 1) Direct insertion: no clipboard involved at all. Terminals and the
+    # AX-unreliable apps (see _AX_UNRELIABLE_BUNDLE_IDS) are skipped — their
+    # text views report success for an AXSelectedText write while dropping
+    # the text or inserting it without updating their own UI state, so they
+    # take the Edit > Paste path below (the app's own paste handler, with
+    # the clipboard restored straight after). For every other app the write
+    # is verified: a success that leaves the field's value unchanged was
+    # dropped (any terminal or tool with a non-editable focus) and falls
+    # through to the clipboard paths below.
     if _frontmost_is_terminal():
         _log.info("paste: frontmost app is a terminal — using Edit > Paste path")
-    elif _ax_insert_text(text):
-        return True, "pasted directly into text field (clipboard untouched)"
+    elif _frontmost_is_ax_unreliable():
+        _log.info(
+            "paste: frontmost app does not reliably expose AX text writes — using Edit > Paste path"
+        )
+    else:
+        performed, before, after = _ax_insert_text(text)
+        if performed and insert_landed(before, after):
+            return True, "pasted directly into text field (clipboard untouched)"
+        if performed:
+            _log.info(
+                "paste: AX insert claimed success but the field value did not "
+                "change — the app dropped it — using Edit > Paste path"
+            )
     # The clipboard-based paths: snapshot the clipboard so it can be
     # restored after a verified paste.
     old_clip = b""

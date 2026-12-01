@@ -1076,5 +1076,101 @@ class PasteTextTest(unittest.TestCase):
         self.assertIn("pasted", detail)
 
 
+class InsertLandedTest(unittest.TestCase):
+    """dictation.insert_landed: verify an AX write actually landed.
+
+    A terminal screen accepts an AXSelectedText write, reports success, and
+    silently drops the text — the field's AXValue is unchanged around the
+    write. A real text field's value changes. Unknown (unreadable) state
+    trusts the write rather than risk a double paste.
+    """
+
+    def test_changed_value_landed(self):
+        self.assertTrue(d.insert_landed("abc", "abc hello"))
+
+    def test_unchanged_value_dropped(self):
+        self.assertFalse(d.insert_landed("terminal buffer", "terminal buffer"))
+
+    def test_empty_field_gained_text(self):
+        self.assertTrue(d.insert_landed("", "hello"))
+
+    def test_unreadable_before_trusts_success(self):
+        self.assertTrue(d.insert_landed(None, "hello"))
+
+    def test_unreadable_after_trusts_success(self):
+        self.assertTrue(d.insert_landed("abc", None))
+
+    def test_both_unreadable_trusts_success(self):
+        self.assertTrue(d.insert_landed(None, None))
+
+
+class TerminalPastePathTest(unittest.TestCase):
+    """The frontmost-app dispatch: terminals skip the AX insert; a dropped
+    AX insert in any other app falls back to the clipboard-based paths."""
+
+    def test_terminal_list_covers_rex(self):
+        self.assertIn("com.superlogical.rex", d._TERMINAL_BUNDLE_IDS)
+
+    def test_terminal_skips_ax_insert(self):
+        with (
+            mock.patch.object(d, "_frontmost_is_terminal", return_value=True),
+            mock.patch.object(d, "_ax_insert_text") as ax,
+            mock.patch.object(d, "copy_to_clipboard", return_value=True),
+            mock.patch.object(d, "_ax_paste_frontmost", return_value=(True, 0)),
+        ):
+            ok, _detail = d.paste_text_to_active_app("hello")
+        self.assertTrue(ok)
+        ax.assert_not_called()
+
+    def test_dropped_ax_insert_falls_back_to_paste(self):
+        # The write claimed success but the field value did not change: the
+        # text must be delivered through the clipboard-based path instead.
+        with (
+            mock.patch.object(d, "_frontmost_is_terminal", return_value=False),
+            mock.patch.object(d, "_frontmost_is_ax_unreliable", return_value=False),
+            mock.patch.object(d, "_ax_insert_text", return_value=(True, "buffer", "buffer")),
+            mock.patch.object(d, "copy_to_clipboard", return_value=True) as cb,
+            mock.patch.object(d, "_ax_paste_frontmost", return_value=(True, 0)),
+        ):
+            ok, _detail = d.paste_text_to_active_app("hello")
+        self.assertTrue(ok)
+        cb.assert_called_once_with("hello")
+
+    def test_verified_ax_insert_skips_clipboard(self):
+        with (
+            mock.patch.object(d, "_frontmost_is_terminal", return_value=False),
+            mock.patch.object(d, "_frontmost_is_ax_unreliable", return_value=False),
+            mock.patch.object(d, "_ax_insert_text", return_value=(True, "abc", "abc hello")),
+            mock.patch.object(d, "copy_to_clipboard") as cb,
+        ):
+            ok, detail = d.paste_text_to_active_app("hello")
+        self.assertTrue(ok)
+        self.assertIn("clipboard untouched", detail)
+        cb.assert_not_called()
+
+
+class TelegramPastePathTest(unittest.TestCase):
+    """Telegram (Qt) takes the Edit > Paste path directly: an accepted
+    AXSelectedText write may leave the composer in its "waiting for input"
+    state even when the exposed value changes, so the verification cannot
+    vouch for it. A real paste updates everything."""
+
+    def test_telegram_bundle_ids_listed(self):
+        self.assertIn("ru.keepcoder.Telegram", d._AX_UNRELIABLE_BUNDLE_IDS)
+        self.assertIn("ru.telegram.macdesktop", d._AX_UNRELIABLE_BUNDLE_IDS)
+
+    def test_telegram_skips_ax_insert(self):
+        with (
+            mock.patch.object(d, "_frontmost_is_terminal", return_value=False),
+            mock.patch.object(d, "_frontmost_is_ax_unreliable", return_value=True),
+            mock.patch.object(d, "_ax_insert_text") as ax,
+            mock.patch.object(d, "copy_to_clipboard", return_value=True),
+            mock.patch.object(d, "_ax_paste_frontmost", return_value=(True, 0)),
+        ):
+            ok, _detail = d.paste_text_to_active_app("hello")
+        self.assertTrue(ok)
+        ax.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
