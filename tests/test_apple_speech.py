@@ -5,9 +5,7 @@ Runs on headless Linux: ``available()`` returns ``(False, "not macOS")``,
 ``live_source()`` routes to "model".
 """
 
-import threading
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from trnscrb import apple_speech
@@ -91,9 +89,7 @@ class LiveSessionTest(unittest.TestCase):
             accumulated.append(text)
 
         # Inject a mock session that calls the callback directly.
-        session = apple_speech.LiveSession(
-            lambda text, is_final: on_live(text)
-        )
+        session = apple_speech.LiveSession(lambda text, is_final: on_live(text))
         # Simulate callback invocations (would come from the framework
         # on a real macOS host).
         session._callback("hello", False)
@@ -110,35 +106,25 @@ class LiveSourceTest(unittest.TestCase):
 
     def test_auto_when_available(self):
         """auto + available → apple."""
-        result = apple_speech.live_source(
-            "auto", _available=lambda: (True, "")
-        )
+        result = apple_speech.live_source("auto", _available=lambda: (True, ""))
         self.assertEqual(result, "apple")
 
     def test_auto_when_unavailable(self):
         """auto + unavailable → model (no log line)."""
-        result = apple_speech.live_source(
-            "auto", _available=lambda: (False, "reason text")
-        )
+        result = apple_speech.live_source("auto", _available=lambda: (False, "reason text"))
         self.assertEqual(result, "model")
 
     def test_force_model_always_model(self):
         """Force model → model regardless of availability."""
-        result = apple_speech.live_source(
-            "model", _available=lambda: (True, "")
-        )
+        result = apple_speech.live_source("model", _available=lambda: (True, ""))
         self.assertEqual(result, "model")
 
-        result = apple_speech.live_source(
-            "model", _available=lambda: (False, "anything")
-        )
+        result = apple_speech.live_source("model", _available=lambda: (False, "anything"))
         self.assertEqual(result, "model")
 
     def test_force_apple_available(self):
         """Force apple + available → apple."""
-        result = apple_speech.live_source(
-            "apple", _available=lambda: (True, "")
-        )
+        result = apple_speech.live_source("apple", _available=lambda: (True, ""))
         self.assertEqual(result, "apple")
 
     def test_force_apple_unavailable_logs_once(self):
@@ -168,16 +154,12 @@ class LiveSourceTest(unittest.TestCase):
 
     def test_unknown_backend_defaults_to_auto(self):
         """An unknown setting value falls through to auto (safe default)."""
-        result = apple_speech.live_source(
-            "unknown", _available=lambda: (True, "")
-        )
+        result = apple_speech.live_source("unknown", _available=lambda: (True, ""))
         self.assertEqual(result, "apple")  # auto path + available
 
     def test_empty_setting_defaults_to_auto(self):
         """Empty string defaults to auto, so available → apple."""
-        result = apple_speech.live_source(
-            "", _available=lambda: (True, "")
-        )
+        result = apple_speech.live_source("", _available=lambda: (True, ""))
         self.assertEqual(result, "apple")  # auto path + available
 
     def test_no_external_dependency_in_default(self):

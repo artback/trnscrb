@@ -114,9 +114,7 @@ def handle_key_down(state: PTTState, code: int, flags: int, autorepeat: bool = F
         state.pending = False
         return False
     regular = state.key.flags & ~FLAG_CAPS_LOCK
-    if (flags & regular) != regular or (
-        state.key.flags & FLAG_CAPS_LOCK and not state.caps_held
-    ):
+    if (flags & regular) != regular or (state.key.flags & FLAG_CAPS_LOCK and not state.caps_held):
         # Key is down, a required modifier is not (yet): the physical order
         # can put the key first, or the event's flag snapshot can lag the
         # held modifiers. Remember the press; the live modifier state

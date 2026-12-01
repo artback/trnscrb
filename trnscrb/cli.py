@@ -880,7 +880,12 @@ def warm_search():
     if sem.preload():
         click.echo(click.style("  Model warmed — search is fast now.", fg="green"))
     else:
-        click.echo(click.style("  Model failed to load; search will fall back to keyword mode.", fg="yellow"))
+        click.echo(
+            click.style(
+                "  Model failed to load; search will fall back to keyword mode.",
+                fg="yellow",
+            )
+        )
 
 
 # ── show ──────────────────────────────────────────────────────────────────────
@@ -2045,10 +2050,18 @@ def doctor(quick: bool):
         # A corrupted download passes every "is it there?" check and only
         # blows up at load time; the checksum is the check that sees it.
         for v in mismatches:
-            _row(f"model {v['id']}", False, "checksum mismatch — delete the cache copy and re-download")
-        click.echo(click.style(f"  Model integrity broken: {len(mismatches)} mismatch(es)", fg="red"))
+            _row(
+                f"model {v['id']}",
+                False,
+                "checksum mismatch — delete the cache copy and re-download",
+            )
+        click.echo(
+            click.style(f"  Model integrity broken: {len(mismatches)} mismatch(es)", fg="red")
+        )
     else:
-        click.echo("  No checksum mismatches (pinned entries only — `trnscrb models` for download state)")
+        click.echo(
+            "  No checksum mismatches (pinned entries only — `trnscrb models` for download state)"
+        )
 
     click.echo()
     for component in sorted(health.LABELS):
@@ -3375,8 +3388,7 @@ def ptt_check():
     key = hotkey.parse(spec) if spec else None
     if key is None:
         click.echo(
-            "PTT is off — set a combo first: "
-            "`trnscrb config set dictation_ptt_key ctrl+shift+k`"
+            "PTT is off — set a combo first: `trnscrb config set dictation_ptt_key ctrl+shift+k`"
         )
         raise SystemExit(1)
 
@@ -3390,7 +3402,7 @@ def ptt_check():
     nonce = uuid.uuid4().hex[:8]
     storage.write_ptt_check_request(nonce)
 
-    click.echo(f"Arming the self-test (the app picks it up within ~5s)…")
+    click.echo("Arming the self-test (the app picks it up within ~5s)…")
     st: dict = {}
     deadline = _time.time() + 20
     armed = False
@@ -3416,9 +3428,7 @@ def ptt_check():
             break
         _time.sleep(0.25)
     if not (st.get("nonce") == nonce and st.get("result")):
-        click.echo(
-            "✗ NO VERDICT — the app stopped publishing (restarted mid-check?); retry."
-        )
+        click.echo("✗ NO VERDICT — the app stopped publishing (restarted mid-check?); retry.")
         raise SystemExit(1)
 
     verdicts = {

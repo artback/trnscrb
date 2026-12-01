@@ -39,9 +39,11 @@ def _norm(s: str) -> str:
 
 # ── public types ─────────────────────────────────────────────────────────────
 
+
 @dataclass
 class Sample:
     """One reading of the call app."""
+
     ts: float  # wall-clock timestamp (seconds)
     speaking: list[str]  # who the app marks as talking
     participants: list[str]  # everyone in the call (incl. the user)
@@ -52,6 +54,7 @@ class Sample:
 @dataclass
 class Segment:
     """One transcript segment from diarization."""
+
     start_ms: float  # milliseconds
     end_ms: float  # milliseconds
     speaker: str  # diarized cluster label
@@ -70,6 +73,7 @@ class AttributionResult:
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
+
 
 def _is_me(name: str, sample: Sample, my_names: list[str]) -> bool:
     n = _norm(name)
@@ -102,7 +106,6 @@ def _samples_timeline(
     """
     if not samples:
         return
-    t0_ms = samples[0].ts * 1000.0 - meeting_offset_ms
     sorted_samples = sorted(samples, key=lambda s: s.ts)
     for i, s in enumerate(sorted_samples):
         ms = s.ts * 1000.0 - meeting_offset_ms
@@ -114,6 +117,7 @@ def _samples_timeline(
 
 
 # ── core logic ─────────────────────────────────────────────────────────────────
+
 
 def name_for(
     span_start_ms: float,
@@ -161,8 +165,7 @@ def _who_at(sample: Sample, my_names: list[str]) -> str | None:
     # Floating speaker tile naming someone not in the roster → not a 2-person
     # call signal; it happens when the roster hasn't refreshed yet.
     speaker_outside = any(
-        not _is_me(p, sample, my_names) and _norm(p) not in roster
-        for p in sample.speaking
+        not _is_me(p, sample, my_names) and _norm(p) not in roster for p in sample.speaking
     )
 
     # Two-person call: the non-me person gets the other side.
@@ -215,8 +218,8 @@ def attributed_meeting(
 
     # Special case: exactly two participants → assign non-me to the non-me
     # cluster unconditionally.
-    two_person = len(participants) == 1 and samples[0].participants and (
-        len(samples[0].participants) == 2
+    two_person = (
+        len(participants) == 1 and samples[0].participants and (len(samples[0].participants) == 2)
     )
 
     result: dict[str, str] = {}

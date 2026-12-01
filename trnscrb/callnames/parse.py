@@ -28,6 +28,7 @@ OUTLINE = {"AXOutline", "tree table", "table", "list", "list box", "outline", "t
 
 class CallReading:
     """Result of parsing one call app's AX tree snapshot."""
+
     __slots__ = ("speaking", "participants", "me")
 
     def __init__(
@@ -42,6 +43,7 @@ class CallReading:
 
 
 # ── tree walker ────────────────────────────────────────────────────────────────
+
 
 def walk(
     node: dict,
@@ -80,34 +82,62 @@ def uniq(names: list[str]) -> list[str]:
 
 # Multilingual strings from Zoom's Localizable.strings.
 _ZOOM_AUDIO = {
-    "computer audio unmuted", "computer audio muted",
+    "computer audio unmuted",
+    "computer audio muted",
     "bei computeraudio stummschaltung deaktiviert",
     "bei computeraudio stummschaltung aktiviert",
     "audio de la computadora no silenciado",
     "audio de la computadora silenciado",
-    "son de l'ordinateur rétabli", "ordinateur mis en sourdine",
-    "audio computer attivato", "audio computer disattivato",
-    "áudio do computador ativado", "áudio do computador desativado",
-    "computeraudio ingeschakeld", "computeraudio gedempt",
-    "datorljudet aktiverades", "datorljudet inaktiverades",
+    "son de l'ordinateur rétabli",
+    "ordinateur mis en sourdine",
+    "audio computer attivato",
+    "audio computer disattivato",
+    "áudio do computador ativado",
+    "áudio do computador desativado",
+    "computeraudio ingeschakeld",
+    "computeraudio gedempt",
+    "datorljudet aktiverades",
+    "datorljudet inaktiverades",
     "ミュート解除されたコンピュータ オーディオ",
     "ミュートされたコンピュータ オーディオ",
-    "电脑音频开启", "电脑音频静音",
+    "电脑音频开启",
+    "电脑音频静音",
 }
 _ZOOM_ACTIVE = {
-    "active speaker", "aktiver sprecher", "orador activo",
-    "intervenant actif", "oratore attivo", "orador ativo",
-    "actieve spreker", "aktiv talare", "アクティブ スピーカー",
+    "active speaker",
+    "aktiver sprecher",
+    "orador activo",
+    "intervenant actif",
+    "oratore attivo",
+    "orador ativo",
+    "actieve spreker",
+    "aktiv talare",
+    "アクティブ スピーカー",
     "当前演讲者",
 }
-_ZOOM_TALKING = ["talking:", "sprechen:", "hablando:", "la parole est à :",
-    "conversazione in corso:", "falando:", "aan het spreken:", "talar:",
-    "発言中:", "正在发言："]
+_ZOOM_TALKING = [
+    "talking:",
+    "sprechen:",
+    "hablando:",
+    "la parole est à :",
+    "conversazione in corso:",
+    "falando:",
+    "aan het spreken:",
+    "talar:",
+    "発言中:",
+    "正在发言：",
+]
 _ZOOM_LISTS = {
-    "participants list", "teilnehmerliste", "lista de participantes",
-    "liste des participants", "elenco dei partecipanti",
-    "lista de participantes", "deelnemerslijst", "deltagarlista",
-    "参加者リスト", "参会者列表",
+    "participants list",
+    "teilnehmerliste",
+    "lista de participantes",
+    "liste des participants",
+    "elenco dei partecipanti",
+    "lista de participantes",
+    "deelnemerslijst",
+    "deltagarlista",
+    "参加者リスト",
+    "参会者列表",
 }
 _ZOOM_SELF = {"me", "ich", "yo", "moi", "io", "eu", "ik", "jag", "自分", "我"}
 _ZOOM_TAGS_RE = (
@@ -120,6 +150,7 @@ _ZOOM_TAGS_RE = (
 def _clean_zoom(raw: str) -> str | None:
     """Strip Zoom suffixes from a tile label, return the name."""
     import re
+
     name = raw.strip()
     while re.search(_ZOOM_TAGS_RE, name):
         name = re.sub(_ZOOM_TAGS_RE, "", name)
@@ -137,6 +168,7 @@ def _zoom_tile(description: str) -> tuple[str, bool] | None:
     if not description:
         return None
     import re
+
     parts = re.split(r",\s*|、", description)
     talking = False
     known = False
@@ -151,7 +183,8 @@ def _zoom_tile(description: str) -> tuple[str, bool] | None:
             parts.pop()
         elif re.match(
             r"(video (on|off)|no audio|telephone.*|screen sharing.*|pinned|spotlighted)$",
-            tail, re.IGNORECASE,
+            tail,
+            re.IGNORECASE,
         ):
             parts.pop()
         else:
@@ -165,6 +198,7 @@ def _zoom_tile(description: str) -> tuple[str, bool] | None:
 def _zoom_linux_tile(name: str) -> tuple[str, bool] | None:
     """Linux Zoom Workplace: 'video item <name> Active Speaker'."""
     import re
+
     m = re.match(r"^video item\s+(.+)$", name.strip(), re.IGNORECASE)
     if not m:
         return None
@@ -217,7 +251,7 @@ def zoom(tree: list[dict]) -> CallReading:
             raw_lower = raw.lower()
             for key in _ZOOM_TALKING:
                 if raw_lower.startswith(key):
-                    name = _clean_zoom(raw[len(key):].lstrip(":：").strip())
+                    name = _clean_zoom(raw[len(key) :].lstrip(":：").strip())
                     if name:
                         speaking.append(name)
                     break
@@ -226,8 +260,8 @@ def zoom(tree: list[dict]) -> CallReading:
         if node.get("role") in ROW:
             in_part_list = any(
                 parent.get("role") in OUTLINE
-                and (parent.get("description") or parent.get("title") or "")
-                .casefold().strip() in _ZOOM_LISTS
+                and (parent.get("description") or parent.get("title") or "").casefold().strip()
+                in _ZOOM_LISTS
                 for parent in up
             )
             if not in_part_list:
@@ -237,9 +271,11 @@ def zoom(tree: list[dict]) -> CallReading:
                 if not name:
                     continue
                 import re
+
                 tags = re.findall(
                     r"(?:me|host|co-host|guest|interpreter|ich|yo|moi|io|eu|ik|jag|自分|我)",
-                    raw, re.IGNORECASE,
+                    raw,
+                    re.IGNORECASE,
                 )
                 participants.append(name)
                 if any(t in _ZOOM_SELF for t in tags):
@@ -283,9 +319,8 @@ def _meet_name(text: str) -> str | None:
     if not text:
         return None
     import re
-    name = re.sub(
-        r"\s*\((?:presenting|presentation|you)[^)]*\)\s*$", "", text.strip()
-    )
+
+    name = re.sub(r"\s*\((?:presenting|presentation|you)[^)]*\)\s*$", "", text.strip())
     if not (2 <= len(name) <= 60):
         return None
     if any(ch.isdigit() for ch in name):
@@ -363,25 +398,25 @@ _TEAMS_ROLE = (
     r"|attendee|host|co-?host|interpreter)$"
 )
 _TEAMS_ME_RE = r"^(.{2,60}?)\s*\((?:you|me)\)"
-_TEAMS_LIST_NAME = (
-    r"^(?:meeting )?(?:participants|attendees|people|in (?:this|the) meeting)\b"
-)
+_TEAMS_LIST_NAME = r"^(?:meeting )?(?:participants|attendees|people|in (?:this|the) meeting)\b"
 _TEAMS_ROW = {"tree item", "table row", "list item", "row", "AXRow"}
 _TEAMS_LIST = {"tree", "tree table", "table", "list", "list box", "outline", "AXOutline", "AXTable"}
 
 
 def _clean_teams(s: str) -> str:
     import re
+
     s = re.sub(r"\s*\((?:organizer|presenter|guest|external|you|me)\)", "", s)
     s = re.sub(r"[,.:;]+?$", "", s)
     return s.strip()
 
 
 def _teams_persona(label: str) -> tuple[str, bool] | None:
-    """"Dana Smith, Organizer, Unmuted" → (Dana Smith, False)."""
+    """ "Dana Smith, Organizer, Unmuted" → (Dana Smith, False)."""
     if not label:
         return None
     import re
+
     fields = re.split(r",\s*", label)
     state_idx = None
     for i, f in enumerate(fields):
@@ -391,9 +426,7 @@ def _teams_persona(label: str) -> tuple[str, bool] | None:
     if state_idx is None or state_idx < 1:
         return None
     before = fields[:state_idx]
-    while len(before) > 1 and re.match(
-        _TEAMS_ROLE, before[-1].strip(), re.IGNORECASE
-    ):
+    while len(before) > 1 and re.match(_TEAMS_ROLE, before[-1].strip(), re.IGNORECASE):
         before.pop()
     name = _clean_teams(", ".join(before)).strip()
     if not (2 <= len(name) <= 60):
@@ -407,14 +440,14 @@ def _teams_persona(label: str) -> tuple[str, bool] | None:
 
 def _in_teams_roster(node: dict, up: list[dict]) -> bool:
     """Is this node inside the People/Attendees panel?"""
-    is_row = node.get("role") in _TEAMS_ROW or any(
-        p.get("role") in _TEAMS_ROW for p in up
-    )
+    is_row = node.get("role") in _TEAMS_ROW or any(p.get("role") in _TEAMS_ROW for p in up)
     if not is_row:
         return False
     return any(
         p.get("role") in _TEAMS_LIST
-        and re.search(_TEAMS_LIST_NAME, (p.get("description") or p.get("title") or "").strip(), re.IGNORECASE)
+        and re.search(
+            _TEAMS_LIST_NAME, (p.get("description") or p.get("title") or "").strip(), re.IGNORECASE
+        )
         for p in up
     )
 
@@ -485,9 +518,7 @@ def teams(tree: list[dict]) -> CallReading:
 
 _WEBEX_TILE_RE = r"^(.+?)[,，].*speaking.*Video (?:on|off)"
 _WEBEX_ROSTER_RE = r"^participants(?:\s|$)"
-_WEBEX_PERSON_MARK = (
-    r"^(?:host|presenter|me|muted|unmuted|speaking|using phone|unverified)$"
-)
+_WEBEX_PERSON_MARK = r"^(?:host|presenter|me|muted|unmuted|speaking|using phone|unverified)$"
 
 
 def _webex_row_name(description: str) -> str | None:
@@ -495,6 +526,7 @@ def _webex_row_name(description: str) -> str | None:
     if not description:
         return None
     import re
+
     fields = [f.strip() for f in re.split(r"[,،]", description) if f.strip()]
     status_idx = None
     for i, f in enumerate(fields):
@@ -528,7 +560,11 @@ def webex(tree: list[dict]) -> CallReading:
         # Roster row: AXRow inside an AXOutline named "participants".
         in_roster = any(
             p.get("role") == "AXOutline"
-            and re.search(_WEBEX_ROSTER_RE, (p.get("description") or p.get("title") or "").strip(), re.IGNORECASE)
+            and re.search(
+                _WEBEX_ROSTER_RE,
+                (p.get("description") or p.get("title") or "").strip(),
+                re.IGNORECASE,
+            )
             for p in up
         )
         if not in_roster:
@@ -595,13 +631,47 @@ def webex(tree: list[dict]) -> CallReading:
 _HUDDLE_ANCHOR_RE = re.compile(r"\bhuddle\b", re.IGNORECASE)
 _SLACK_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z .'\-]{0,57}[A-Za-z]$")
 _SLACK_UI_WORDS = {
-    "huddle", "huddles", "video huddle", "muted", "unmuted", "mute",
-    "unmute", "video", "mic", "microphone", "camera", "call", "leave",
-    "end", "end call", "end huddle", "share", "share screen", "screen",
-    "participants", "invite", "invite people", "add people", "people",
-    "settings", "more", "options", "join", "start", "stop", "sound",
-    "follow", "pin", "copy", "you", "you're", "you are", "now speaking",
-    "speaking", "talking", "you're talking",
+    "huddle",
+    "huddles",
+    "video huddle",
+    "muted",
+    "unmuted",
+    "mute",
+    "unmute",
+    "video",
+    "mic",
+    "microphone",
+    "camera",
+    "call",
+    "leave",
+    "end",
+    "end call",
+    "end huddle",
+    "share",
+    "share screen",
+    "screen",
+    "participants",
+    "invite",
+    "invite people",
+    "add people",
+    "people",
+    "settings",
+    "more",
+    "options",
+    "join",
+    "start",
+    "stop",
+    "sound",
+    "follow",
+    "pin",
+    "copy",
+    "you",
+    "you're",
+    "you are",
+    "now speaking",
+    "speaking",
+    "talking",
+    "you're talking",
 }
 
 

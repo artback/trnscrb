@@ -31,7 +31,10 @@ from trnscrb import (
     dictation,
     glossary,
     search,
-    settings,
+    # Imported for its load-time side effect, not called here: the server
+    # preloads every heavy module at import so an upgrade that deletes the
+    # install tree cannot break an in-flight conversation (tests/mcp_stale).
+    settings,  # noqa: F401
     storage,
     transcriber,
 )

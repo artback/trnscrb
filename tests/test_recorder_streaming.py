@@ -13,10 +13,10 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from trnscrb.recorder import (
-    SAMPLE_RATE,
-    Recorder,
     _STOP_DRAIN_SECS,
     _TRAIL_SILENCE_SECS,
+    SAMPLE_RATE,
+    Recorder,
     _wav_header,
 )
 
@@ -216,8 +216,9 @@ class RecorderFullCycleTest(unittest.TestCase):
                     rec._callback(tail, 1024, None, None)
                     delivered.append(seconds)
 
-            with patch("trnscrb.settings.get", return_value=300), patch(
-                "trnscrb.recorder.time.sleep", side_effect=fake_sleep
+            with (
+                patch("trnscrb.settings.get", return_value=300),
+                patch("trnscrb.recorder.time.sleep", side_effect=fake_sleep),
             ):
                 path = rec.stop()
 
@@ -226,9 +227,7 @@ class RecorderFullCycleTest(unittest.TestCase):
         with wave.open(str(path), "rb") as wf:
             # 3 blocks before stop + the tail block captured during grace
             # + the fixed silence tail appended in stop()
-            self.assertEqual(
-                wf.getnframes(), 4 * 1024 + int(_TRAIL_SILENCE_SECS * SAMPLE_RATE)
-            )
+            self.assertEqual(wf.getnframes(), 4 * 1024 + int(_TRAIL_SILENCE_SECS * SAMPLE_RATE))
         path.unlink(missing_ok=True)
 
     def test_stop_appends_digital_silence_tail(self):
@@ -268,8 +267,9 @@ class RecorderFullCycleTest(unittest.TestCase):
             def fake_sleep(seconds):
                 sleeps.append(seconds)
 
-            with patch("trnscrb.settings.get", return_value=300), patch(
-                "trnscrb.recorder.time.sleep", side_effect=fake_sleep
+            with (
+                patch("trnscrb.settings.get", return_value=300),
+                patch("trnscrb.recorder.time.sleep", side_effect=fake_sleep),
             ):
                 path = rec.stop()
 
@@ -293,8 +293,9 @@ class RecorderFullCycleTest(unittest.TestCase):
             def fake_sleep(seconds):
                 sleeps.append(seconds)
 
-            with patch("trnscrb.settings.get", return_value=300), patch(
-                "trnscrb.recorder.time.sleep", side_effect=fake_sleep
+            with (
+                patch("trnscrb.settings.get", return_value=300),
+                patch("trnscrb.recorder.time.sleep", side_effect=fake_sleep),
             ):
                 path = rec.stop()
 
@@ -318,8 +319,9 @@ class RecorderFullCycleTest(unittest.TestCase):
             def fake_sleep(seconds):
                 sleeps.append(seconds)
 
-            with patch("trnscrb.settings.get", return_value=0), patch(
-                "trnscrb.recorder.time.sleep", side_effect=fake_sleep
+            with (
+                patch("trnscrb.settings.get", return_value=0),
+                patch("trnscrb.recorder.time.sleep", side_effect=fake_sleep),
             ):
                 path = rec.stop()
 

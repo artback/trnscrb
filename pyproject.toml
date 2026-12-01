@@ -101,6 +101,10 @@ select = ["E", "F", "W", "I"]
 "trnscrb/calendar_integration.py" = ["E501"]
 "trnscrb/enricher.py" = ["E501"]
 "trnscrb/mcp_server.py" = ["E501"]
+# The catalog notes and the settings table carry user-facing / documenting
+# strings and comments that break badly when wrapped
+"trnscrb/catalog.py" = ["E501"]
+"trnscrb/settings.py" = ["E501"]
 
 [tool.ruff.format]
 quote-style = "double"

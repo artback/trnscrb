@@ -40,9 +40,7 @@ def write_ptt_check_request(nonce: str) -> None:
 
     try:
         _PTT_CHECK_REQUEST_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _PTT_CHECK_REQUEST_FILE.write_text(
-            json.dumps({"nonce": nonce, "t": time.time()})
-        )
+        _PTT_CHECK_REQUEST_FILE.write_text(json.dumps({"nonce": nonce, "t": time.time()}))
     except Exception:
         _log.debug("Could not write PTT check request", exc_info=True)
 

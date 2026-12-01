@@ -19,8 +19,8 @@ from __future__ import annotations
 import threading
 import time
 
-from trnscrb.callnames import ax as _ax_mod
 from trnscrb.callnames import attribute as _attr_mod
+from trnscrb.callnames import ax as _ax_mod
 from trnscrb.callnames import parse as _parse_mod
 from trnscrb.log import get_logger
 
@@ -32,9 +32,12 @@ _APP_BUNDLES: dict[str, list[str]] = {
     "Zoom": ["us.zoom.xos", "zoom"],
     "Microsoft Teams": ["com.microsoft.teams2", "com.microsoft.teams"],
     "Google Meet": [
-        "com.google.Chrome", "company.thebrowser.Browser",
-        "com.brave.Browser", "com.microsoft.edgemac",
-        "com.apple.Safari", "org.mozilla.firefox",
+        "com.google.Chrome",
+        "company.thebrowser.Browser",
+        "com.brave.Browser",
+        "com.microsoft.edgemac",
+        "com.apple.Safari",
+        "org.mozilla.firefox",
     ],
     "Webex": ["com.cisco.webexmeetingsapp"],
     "Slack Huddle": ["com.tinyspeck.slackmacgap"],
@@ -182,9 +185,7 @@ class CallNamesWatch:
             try:
                 snap = _ax_mod.sample(bundle_id=bundle_id, app_name=self._app_name)
                 if snap.get("ok") and snap.get("tree"):
-                    reading = _parse_mod.parse(
-                        self._app_name or "Zoom", snap["tree"]
-                    )
+                    reading = _parse_mod.parse(self._app_name or "Zoom", snap["tree"])
                     sample = _attr_mod.Sample(
                         ts=snap["ts"],
                         speaking=reading.speaking,
@@ -233,6 +234,7 @@ class CallNamesWatch:
 
 
 # ── convenience ────────────────────────────────────────────────────────────────
+
 
 def watch_for(meeting_app: str | None) -> CallNamesWatch:
     """Create a watcher for the given meeting app name.

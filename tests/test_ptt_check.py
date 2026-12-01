@@ -10,8 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from trnscrb import hotkey, ptt
-from trnscrb import menu_bar
+from trnscrb import hotkey, menu_bar, ptt
 
 KEY = hotkey.PTTKey(
     key_code=99,  # F8

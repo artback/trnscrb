@@ -67,10 +67,18 @@ class DoctorTest(unittest.TestCase):
         with mock.patch(
             "trnscrb.catalog.verify_all",
             return_value=[
-                {"id": "whisper-small", "status": "mismatch", "size_bytes": 486_000_000,
-                 "detail": "sha256 deadbeef != pinned cafebabe"},
-                {"id": "all-minilm-l6-v2", "status": "not-verifiable", "size_bytes": 90_000_000,
-                 "detail": ""},
+                {
+                    "id": "whisper-small",
+                    "status": "mismatch",
+                    "size_bytes": 486_000_000,
+                    "detail": "sha256 deadbeef != pinned cafebabe",
+                },
+                {
+                    "id": "all-minilm-l6-v2",
+                    "status": "not-verifiable",
+                    "size_bytes": 90_000_000,
+                    "detail": "",
+                },
             ],
         ):
             result = self._run(["--quick"])

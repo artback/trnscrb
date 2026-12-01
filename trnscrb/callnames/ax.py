@@ -13,6 +13,7 @@ from __future__ import annotations
 try:
     import ApplicationServices as _AS
     from AppKit import NSRunningApplication
+
     AX_AVAILABLE = True
 except ImportError:
     AX_AVAILABLE = False
@@ -41,6 +42,7 @@ _kAXChildrenAttribute = b"AXChildren"
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
+
 def _get_pid(bundle_id: str) -> int | None:
     """PID of a running app by bundle ID, or ``None``."""
     if not AX_AVAILABLE:
@@ -60,6 +62,7 @@ def _frontmost_bundle() -> str | None:
         return None
     try:
         from AppKit import NSWorkspace
+
         app = NSWorkspace.sharedWorkspace().frontmostApplication()
         if app is not None:
             return app.bundleIdentifier()
@@ -118,6 +121,7 @@ def _read_attr(element, attr_bytes: bytes) -> str | None:
 
 # ── tree walking ──────────────────────────────────────────────────────────────
 
+
 def _walk(element, depth: int = 0, seen: set | None = None) -> list[dict]:
     """Recursively walk an AX element tree.
 
@@ -147,6 +151,7 @@ def _walk(element, depth: int = 0, seen: set | None = None) -> list[dict]:
         )
         if err == 0 and child_array_ref.value:
             from Foundation import CFArrayGetCount, CFArrayGetValueAtIndex
+
             count = CFArrayGetCount(child_array_ref.value)
             children = []
             for i in range(min(int(count), _CHILDREN_LIMIT)):
@@ -163,6 +168,7 @@ def _walk(element, depth: int = 0, seen: set | None = None) -> list[dict]:
 
 
 # ── public API ─────────────────────────────────────────────────────────────────
+
 
 def sample(
     bundle_id: str | None = None,

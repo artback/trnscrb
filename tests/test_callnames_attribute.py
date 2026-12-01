@@ -19,7 +19,9 @@ from trnscrb.callnames import attribute as _attr
 class TestNameFor(unittest.TestCase):
     """name_for: temporal attribution of a single segment."""
 
-    def _sample(self, ts: float, speaking: list[str], participants: list[str], me=None, ok=True) -> _attr.Sample:
+    def _sample(
+        self, ts: float, speaking: list[str], participants: list[str], me=None, ok=True
+    ) -> _attr.Sample:
         return _attr.Sample(ts=ts, speaking=speaking, participants=participants, me=me, ok=ok)
 
     def test_no_samples(self):
@@ -112,10 +114,7 @@ class TestAttributedMeeting(unittest.TestCase):
         ]
 
     def test_full_meeting_ann_dominates_first_half(self):
-        speaking_pattern = [
-            ["Ann"] if i < 25 else (["Bo"] if i < 50 else [])
-            for i in range(75)
-        ]
+        speaking_pattern = [["Ann"] if i < 25 else (["Bo"] if i < 50 else []) for i in range(75)]
         samples = self._samples(speaking_pattern)
         segments = [
             _attr.Segment(start_ms=100, end_ms=2200, speaker="SPEAKER_0"),  # Ann time
@@ -143,9 +142,11 @@ class TestTwoPersonSpecialCase(unittest.TestCase):
 
     def _s(self, ts, speaking, me):
         return _attr.Sample(
-            ts=ts, speaking=speaking,
+            ts=ts,
+            speaking=speaking,
             participants=["You", "Ann"],
-            me=me, ok=True,
+            me=me,
+            ok=True,
         )
 
     def test_two_person_non_me_name(self):
@@ -170,13 +171,18 @@ class TestTwoPersonSpecialCase(unittest.TestCase):
         """Three+ people: no two-person special case, use overlap."""
         samples = [
             _attr.Sample(
-                ts=0.0, speaking=["Ann"],
-                participants=["You", "Ann", "Bo"], me="You", ok=True,
+                ts=0.0,
+                speaking=["Ann"],
+                participants=["You", "Ann", "Bo"],
+                me="You",
+                ok=True,
             )
         ]
         segments = [_attr.Segment(start_ms=100, end_ms=5000, speaker="SPEAKER_1")]
         result = _attr.attributed_meeting(
-            samples, segments, my_names=["You"],
+            samples,
+            segments,
+            my_names=["You"],
         )
         # Ann is speaking, but with 3 participants the two-person logic
         # doesn't apply; name_for needs >50% overlap. One sample → Ann gets
