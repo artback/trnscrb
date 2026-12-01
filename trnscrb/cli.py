@@ -613,10 +613,17 @@ def watch():
     from trnscrb import diarizer, storage, transcriber
     from trnscrb import recorder as rec_module
     from trnscrb.recorder import cleanup_stale_temp_files
+    from trnscrb.process_reaper import reap_stale
     from trnscrb.single_instance import SingleInstance
     from trnscrb.watcher import GRACE_SECS, WARMUP_SECS, MicWatcher
 
     # Shares the menu bar app's lock — running both would double-record.
+    # Clean up stale trnscrb processes first: a stale holder would wedge the
+    # lock and make this startup refuse forever.
+    try:
+        reap_stale()
+    except Exception:
+        _log.warning("Stale process cleanup failed — continuing")
     _instance_lock = SingleInstance()
     if not _instance_lock.acquire():
         pid = _instance_lock.holder_pid()
