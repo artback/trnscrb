@@ -245,17 +245,13 @@ class TestModifierTracking(unittest.TestCase):
         """Event without modifier bits + tracked ctrl+shift → matches."""
         s = self._state()
         self.assertTrue(
-            ptt.handle_key_down(
-                s, 7, ptt.effective_flags(self.STALE_EVENT, self.CTRL_SHIFT)
-            )
+            ptt.handle_key_down(s, 7, ptt.effective_flags(self.STALE_EVENT, self.CTRL_SHIFT))
         )
 
     def test_bare_press_stays_bare(self):
         """No modifiers tracked, none in the event → no match."""
         s = self._state()
-        self.assertFalse(
-            ptt.handle_key_down(s, 7, ptt.effective_flags(self.STALE_EVENT, 0))
-        )
+        self.assertFalse(ptt.handle_key_down(s, 7, ptt.effective_flags(self.STALE_EVENT, 0)))
         self.assertFalse(s.holding)
 
     def test_fresh_event_needs_no_tracking(self):
@@ -263,9 +259,7 @@ class TestModifierTracking(unittest.TestCase):
         behaviour, untouched)."""
         s = self._state()
         self.assertTrue(
-            ptt.handle_key_down(
-                s, 7, ptt.effective_flags(self.CTRL_SHIFT | self.STALE_EVENT, 0)
-            )
+            ptt.handle_key_down(s, 7, ptt.effective_flags(self.CTRL_SHIFT | self.STALE_EVENT, 0))
         )
 
     def test_partial_tracking_fills_the_gap(self):
@@ -275,9 +269,7 @@ class TestModifierTracking(unittest.TestCase):
             ptt.handle_key_down(
                 s,
                 7,
-                ptt.effective_flags(
-                    hotkey.FLAG_CONTROL | self.STALE_EVENT, hotkey.FLAG_SHIFT
-                ),
+                ptt.effective_flags(hotkey.FLAG_CONTROL | self.STALE_EVENT, hotkey.FLAG_SHIFT),
             )
         )
 
@@ -358,7 +350,6 @@ class TestLateModifiers(unittest.TestCase):
 
     def test_bare_press_without_modifiers_never_starts(self):
         """A bare tap of the key, no modifiers arriving, starts nothing."""
-        s = self._state()
         started = []
         mon = ptt.PTTMonitor(
             self.CTRL_SHIFT_K,

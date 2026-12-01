@@ -60,9 +60,7 @@ def _fake_nemotron_module(text, seen_kwargs=None):
 
 def _fake_soundfile_module(duration):
     """A stand-in soundfile module reporting a fixed audio duration."""
-    return types.SimpleNamespace(
-        info=lambda _path: types.SimpleNamespace(duration=duration)
-    )
+    return types.SimpleNamespace(info=lambda _path: types.SimpleNamespace(duration=duration))
 
 
 def _fake_stat():
@@ -332,13 +330,9 @@ class TranscriberTests(unittest.TestCase):
 
         class ParakeetModel:
             def transcribe(self, _audio_path, **_kwargs):
-                return types.SimpleNamespace(
-                    sentences=[Sentence(0.0, 1.5, " meeting text ")]
-                )
+                return types.SimpleNamespace(sentences=[Sentence(0.0, 1.5, " meeting text ")])
 
-        fake_parakeet = types.SimpleNamespace(
-            from_pretrained=lambda _model_id: ParakeetModel()
-        )
+        fake_parakeet = types.SimpleNamespace(from_pretrained=lambda _model_id: ParakeetModel())
 
         with mock.patch.dict(
             sys.modules,
@@ -358,9 +352,7 @@ class TranscriberTests(unittest.TestCase):
                     mock.patch.object(Path, "exists", return_value=True),
                     mock.patch.object(Path, "stat", return_value=_fake_stat()),
                 ):
-                    dictation_segments = transcriber.transcribe(
-                        Path("a.wav"), context="dictation"
-                    )
+                    dictation_segments = transcriber.transcribe(Path("a.wav"), context="dictation")
                     meeting_segments = transcriber.transcribe(Path("a.wav"))
 
         self.assertEqual(

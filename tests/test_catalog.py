@@ -104,10 +104,12 @@ class RecommendTest(unittest.TestCase):
         r = catalog.recommend({})
         self.assertIn(r["backend"], TRANSCRIPTION_BACKENDS)
 
-    def test_headless_machine_facts_recommend_something(self):
-        # machine_facts() on this (headless) host: no Apple, real RAM.
+    def test_machine_facts_recommend_something(self):
+        # machine_facts() on whatever host this runs on (Intel or ARM,
+        # headless CI or desktop): the shape is stable, recommend() must
+        # handle it.
         facts = catalog.machine_facts()
-        self.assertFalse(facts["apple_silicon"])
+        self.assertIsInstance(facts["apple_silicon"], bool)
         self.assertGreater(facts["ram_gb"], 0)
         r = catalog.recommend(facts)
         self.assertIn(r["backend"], TRANSCRIPTION_BACKENDS)
@@ -122,9 +124,12 @@ class RecommendTest(unittest.TestCase):
         self.assertIn("whisper-small", ids)
 
     def test_configured_entries_honor_a_custom_whisper_size(self):
-        ids = [e["id"] for e in catalog.configured_entries(
-            {"transcription_backend": "whisper", "model_size": "medium"}
-        )]
+        ids = [
+            e["id"]
+            for e in catalog.configured_entries(
+                {"transcription_backend": "whisper", "model_size": "medium"}
+            )
+        ]
         self.assertEqual(ids, ["whisper-medium"])
 
     def test_configured_entries_honor_a_custom_parakeet_id(self):
@@ -244,10 +249,19 @@ class ModelsCommandTest(unittest.TestCase):
             "size_bytes": 486_000_000,
             "detail": "sha256 deadbeef != pinned cafebabe",
         }
-        with mock.patch(
-            "trnscrb.catalog.machine_facts", return_value={"apple_silicon": True, "ram_gb": 16}
-        ), mock.patch(
-            "trnscrb.catalog.verify", side_effect=lambda e, **kw: bad if e["id"] == "whisper-small" else {"id": e["id"], "status": catalog.MISSING, "size_bytes": 0, "detail": ""}
+
+        def fake_verify(e, **kw):
+            return (
+                bad
+                if e["id"] == "whisper-small"
+                else {"id": e["id"], "status": catalog.MISSING, "size_bytes": 0, "detail": ""}
+            )
+
+        with (
+            mock.patch(
+                "trnscrb.catalog.machine_facts", return_value={"apple_silicon": True, "ram_gb": 16}
+            ),
+            mock.patch("trnscrb.catalog.verify", side_effect=fake_verify),
         ):
             result = CliRunner().invoke(cli, ["models"])
         self.assertEqual(result.exit_code, 0, result.output)

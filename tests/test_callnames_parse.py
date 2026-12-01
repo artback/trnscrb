@@ -15,17 +15,23 @@ from trnscrb.callnames import parse as _parse
 
 def _node(**kw):
     """Convenience: AX node dict."""
-    return {"role": "AXStaticText", "description": "", "title": "", "value": "", "children": [], **kw}
+    return {
+        "role": "AXStaticText",
+        "description": "",
+        "title": "",
+        "value": "",
+        "children": [],
+        **kw,
+    }
 
 
 def _root(children):
     """Root node wrapping a list of children — returned as a single-element list."""
-    return [
-        {"role": "AXWindow", "description": "", "title": "", "value": "", "children": children}
-    ]
+    return [{"role": "AXWindow", "description": "", "title": "", "value": "", "children": children}]
 
 
 # ── Zoom ──────────────────────────────────────────────────────────────────────
+
 
 class TestZoom(unittest.TestCase):
     def test_video_tile_with_speaker(self):
@@ -83,6 +89,7 @@ class TestZoom(unittest.TestCase):
 
 # ── Google Meet ───────────────────────────────────────────────────────────────
 
+
 class TestMeet(unittest.TestCase):
     def test_tile_names(self):
         def _tile(name):
@@ -121,17 +128,22 @@ class TestMeet(unittest.TestCase):
 
 # ── Slack Huddle ───────────────────────────────────────────────────────────────
 
+
 def _huddle_window(*names):
     """A synthetic Slack huddle window: header + one tile per name."""
     children = [_node(role="AXStaticText", title="Video huddle")]
     for n in names:
         children.append(
-            {"role": "AXGroup", "description": "", "title": "", "value": "",
-             "children": [_node(role="AXStaticText", title=n)]}
+            {
+                "role": "AXGroup",
+                "description": "",
+                "title": "",
+                "value": "",
+                "children": [_node(role="AXStaticText", title=n)],
+            }
         )
     return [
-        {"role": "AXWindow", "description": "", "title": "Slack",
-         "value": "", "children": children}
+        {"role": "AXWindow", "description": "", "title": "Slack", "value": "", "children": children}
     ]
 
 
@@ -177,6 +189,7 @@ class TestSlack(unittest.TestCase):
 
 # ── Teams ─────────────────────────────────────────────────────────────────────
 
+
 class TestTeams(unittest.TestCase):
     def test_attendees_panel(self):
         def _in_list(children):
@@ -197,15 +210,15 @@ class TestTeams(unittest.TestCase):
         self.assertIn("Dana Smith", result.participants)
 
     def test_speaking_marker(self):
-        result = _parse.teams(
-            _root([_node(role="AXStaticText", title="Dana Smith, speaking")])
-        )
+        result = _parse.teams(_root([_node(role="AXStaticText", title="Dana Smith, speaking")]))
         self.assertIn("Dana Smith", result.participants)
         self.assertIn("Dana Smith", result.speaking)
 
     def test_you_marker(self):
         name = _node(role="AXStaticText", title="You (me)")
-        result = _parse.teams(_root([_node(role="tree item", description="You (me)", children=[name])]))
+        result = _parse.teams(
+            _root([_node(role="tree item", description="You (me)", children=[name])])
+        )
         self.assertEqual(result.me, "You")
 
     def test_empty_tree(self):
@@ -214,6 +227,7 @@ class TestTeams(unittest.TestCase):
 
 
 # ── Webex ─────────────────────────────────────────────────────────────────────
+
 
 class TestWebex(unittest.TestCase):
     def test_participant_row(self):
@@ -247,6 +261,7 @@ class TestWebex(unittest.TestCase):
 
 
 # ── Dispatch ──────────────────────────────────────────────────────────────────
+
 
 class TestParse(unittest.TestCase):
     def test_dispatch(self):

@@ -12,8 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uvx ruff check .
-      - run: uvx ruff format --check .
+      # Pinned: an unpinned `uvx ruff` runs whatever is latest on the day, and
+      # a new formatter release turned main red without any code change.
+      - run: uvx ruff@0.16.8 check .
+      - run: uvx ruff@0.16.8 format --check .
 
   test:
     runs-on: macos-latest

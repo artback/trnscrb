@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import threading
 import time
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from trnscrb.callnames import watch as _watch_mod
-from trnscrb.callnames import attribute as _attr
 
 
 class TestCallNamesWatch(unittest.TestCase):
@@ -96,8 +94,9 @@ class TestCallNamesWatch(unittest.TestCase):
         w.stop()
         self.assertGreaterEqual(mock_pick.call_count, 2)
         for call in mock_sample.call_args_list:
-            self.assertEqual(call.args[0] if call.args else call.kwargs.get("bundle_id"),
-                             "com.apple.Safari")
+            self.assertEqual(
+                call.args[0] if call.args else call.kwargs.get("bundle_id"), "com.apple.Safari"
+            )
 
     def test_set_offset(self):
         w = _watch_mod.CallNamesWatch(bundle_ids=["us.zoom.xos"])

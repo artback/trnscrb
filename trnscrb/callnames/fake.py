@@ -23,6 +23,7 @@ _log = get_logger("trnscrb.callnames.fake")
 
 # ── built-in fixture ──────────────────────────────────────────────────────────
 
+
 def _fixture_samples() -> list[_attr_mod.Sample]:
     """Canned fixture: Zoom call with Sam Rivera (me), Ann Lee, Bo Park, Cy Dao.
 
@@ -42,18 +43,21 @@ def _fixture_samples() -> list[_attr_mod.Sample]:
         else:  # last 6s
             speaking = []
 
-        samples.append(_attr_mod.Sample(
-            ts=ts,
-            speaking=speaking,
-            participants=all_participants[:],
-            me="Sam Rivera",
-            ok=True,
-        ))
+        samples.append(
+            _attr_mod.Sample(
+                ts=ts,
+                speaking=speaking,
+                participants=all_participants[:],
+                me="Sam Rivera",
+                ok=True,
+            )
+        )
 
     return samples
 
 
 # ── public API ──────────────────────────────────────────────────────────────────
+
 
 def _fake_mode() -> bool:
     """Is fake mode enabled?"""
@@ -89,11 +93,13 @@ def _parse_fixture(raw: list[dict]) -> list[_attr_mod.Sample]:
     """Parse a JSON array of sample dicts into ``Sample`` objects."""
     samples: list[_attr_mod.Sample] = []
     for entry in raw:
-        samples.append(_attr_mod.Sample(
-            ts=float(entry.get("ts", 0)),
-            speaking=list(entry.get("speaking", [])),
-            participants=list(entry.get("participants", [])),
-            me=entry.get("me"),
-            ok=bool(entry.get("ok", True)),
-        ))
+        samples.append(
+            _attr_mod.Sample(
+                ts=float(entry.get("ts", 0)),
+                speaking=list(entry.get("speaking", [])),
+                participants=list(entry.get("participants", [])),
+                me=entry.get("me"),
+                ok=bool(entry.get("ok", True)),
+            )
+        )
     return samples

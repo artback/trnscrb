@@ -2206,7 +2206,7 @@ class TrnscrbApp(rumps.App):
                 # Call names: assign participant names from the meeting app's
                 # accessibility tree (after diarization, so segment speaker labels
                 # are known — otherwise we don't know which cluster to rename).
-                call_names_meta = self._apply_call_names(segments, evt)
+                self._apply_call_names(segments, evt)
 
             capture = analytics.capture_health(
                 segments,

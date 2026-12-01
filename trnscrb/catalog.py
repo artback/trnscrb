@@ -404,6 +404,8 @@ def verify(entry: dict, cache_root: str | Path | None = None) -> dict:
     return result
 
 
-def verify_all(entries: list[dict] | None = None, cache_root: str | Path | None = None) -> list[dict]:
+def verify_all(
+    entries: list[dict] | None = None, cache_root: str | Path | None = None
+) -> list[dict]:
     """verify() for the whole catalog — one status, size and detail per entry."""
     return [verify(e, cache_root) for e in (entries or CATALOG)]

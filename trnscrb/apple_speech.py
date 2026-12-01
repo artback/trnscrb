@@ -327,7 +327,5 @@ def create_session(
     """
     session = LiveSession(callback)
     if not session.start():
-        _log.debug(
-            "Apple live session could not start: %s", session.reason
-        )
+        _log.debug("Apple live session could not start: %s", session.reason)
     return session
