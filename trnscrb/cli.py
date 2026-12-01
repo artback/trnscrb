@@ -25,6 +25,7 @@ from pathlib import Path
 
 import click
 
+import trnscrb
 from trnscrb.log import get_logger
 
 _log = get_logger("trnscrb.cli")
@@ -55,8 +56,14 @@ def _ensure_tool_path() -> None:
 
 
 @click.group()
+@click.version_option(version=trnscrb.__version__, prog_name="trnscrb")
 def cli():
-    """Trnscrb — lightweight offline meeting transcription for OpenCode."""
+    """Trnscrb — lightweight offline meeting transcription for OpenCode.
+
+    ``trnscrb --version`` prints the version of the install the binary
+    resolves to — the rollout self-check (trnscrb/rollout.py) compares it
+    against the running app's version to decide whether to restart.
+    """
     _ensure_tool_path()
 
 

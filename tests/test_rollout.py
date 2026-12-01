@@ -123,6 +123,54 @@ class CheckRolloutTest(unittest.TestCase):
         self._run(app)
         app._shutdown.assert_called_once()
 
+    def test_stale_install_survives_metadata_lookup_failure(self):
+        """The stale case deletes the dist-info this process read at
+        startup, so the version lookup fails. The check must fall back to
+        the version this process started with instead of dying: an unguarded
+        PackageNotFoundError here is how the rollout check once stopped
+        running for days, and a stale process outlived its own upgrade.
+        """
+        from importlib.metadata import PackageNotFoundError
+
+        app = self._app()
+        with (
+            mock.patch.object(rollout, "is_stale", return_value=True),
+            mock.patch.object(rollout, "restart", return_value=True) as restart,
+            mock.patch("trnscrb.menu_bar.rumps.quit_application") as quit_app,
+            mock.patch("trnscrb.menu_bar._notify"),
+            mock.patch("importlib.metadata.version", side_effect=PackageNotFoundError("trnscrb")),
+        ):
+            app._check_rollout()
+        restart.assert_called_once()
+        quit_app.assert_called_once()
+
+    def test_check_rollout_never_propagates(self):
+        """Even an unexpected error must not kill the timer callback — rumps
+        swallows it, and a dead check never restarts a stale process again."""
+        from trnscrb.menu_bar import TrnscrbApp
+
+        app = TrnscrbApp.__new__(TrnscrbApp)
+        app._stale_notified = False
+        with mock.patch.object(TrnscrbApp, "_check_rollout_once", side_effect=RuntimeError("boom")):
+            app._check_rollout()  # must not raise
+
+    def test_dev_run_does_not_restart_on_version_mismatch(self):
+        """A bare source run has no version metadata (reports 0.0.0.dev0), so
+        a mismatch with the installed binary is not an upgrade signal — a dev
+        process manages its own lifecycle and must not be yanked into the
+        installed version."""
+        app = self._app()
+        with (
+            mock.patch.object(rollout, "is_stale", return_value=False),
+            mock.patch.object(rollout, "restart") as restart,
+            mock.patch("trnscrb.menu_bar.rumps.quit_application") as quit_app,
+            mock.patch("trnscrb.menu_bar._notify"),
+            mock.patch("importlib.metadata.version", return_value="0.0.0.dev0"),
+        ):
+            app._check_rollout()
+        restart.assert_not_called()
+        quit_app.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
