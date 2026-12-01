@@ -54,6 +54,11 @@ _log = get_logger("trnscrb.menu_bar")
 _EMOJI_IDLE = "🎙"
 _EMOJI_RECORDING = "🔴"
 
+# Sentinel: distinguishes "no recorder attribute at all" (dictation state is
+# set lazily, so a missing _recorder means the state cannot be read) from
+# "the recorder is None" (a known, stale state).
+_RECORDER_MISSING = object()
+
 # Dictation HUD: a small 64×64 dark chip with a native spinning indicator —
 # no live text, so there is nothing to truncate or update.
 
@@ -395,14 +400,40 @@ class TrnscrbApp(rumps.App):
         The stale process keeps working for everything already imported, so
         waiting is safe — it is only the *next* import that would fail.
         """
-        from importlib.metadata import version
+        try:
+            self._check_rollout_once()
+        except Exception:
+            # A self-heal that dies silently is the failure this check
+            # exists to prevent: rumps swallows timer-callback exceptions,
+            # so an unguarded error here would stop every rollout check
+            # forever (which is how a process once ran days stale after
+            # its own upgrade).
+            _log.warning("Rollout check failed — retrying next tick", exc_info=True)
 
+    def _check_rollout_once(self) -> None:
+        from importlib.metadata import PackageNotFoundError, version
+
+        import trnscrb
         from trnscrb import rollout
 
-        running = version("trnscrb")
+        try:
+            running = version("trnscrb")
+        except PackageNotFoundError:
+            # Our own install tree may already be gone — the exact stale
+            # case. The metadata lookup then fails, but __version__
+            # (computed at import, guarded in trnscrb/__init__) still
+            # holds the version we started with, and that is all the
+            # comparison needs. A bare source run (no install at all)
+            # reports "0.0.0.dev0" — handled below.
+            running = trnscrb.__version__
         if not rollout.is_stale():
             # The tree still exists (symlink redirect case) — check if a newer
             # version is on disk via the PATH binary.
+            if running == "0.0.0.dev0":
+                # A bare source run has no version metadata, so a mismatch
+                # with the installed binary is not an upgrade signal — a
+                # dev process manages its own lifecycle.
+                return
             installed = rollout.installed_version()
             if not (installed and installed != running):
                 # Same version on disk (or no binary on PATH): healthy install,
@@ -505,6 +536,19 @@ class TrnscrbApp(rumps.App):
         except Exception as e:
             _log.debug("Diarization preload skipped: %s", e)
 
+    def _dict_preload(self):
+        """Warm the transcription models while a dictation is in progress.
+
+        The idle-unload frees them after 30 quiet minutes, so the first
+        dictation in a stretch would otherwise pay the model load after the
+        user already released the key. Starting the load while they are
+        speaking keeps the final transcribe fast.
+        """
+        try:
+            transcriber.preload()
+        except Exception as e:
+            _log.debug("Dictation model preload skipped: %s", e)
+
     # ── watcher ───────────────────────────────────────────────────────────────
 
     def _start_watcher(self):
@@ -525,6 +569,7 @@ class TrnscrbApp(rumps.App):
             return
         try:
             from trnscrb.callnames import watch as _cw_mod
+
             w = _cw_mod.watch_for(self._meeting_name)
             if w is None:
                 # No supported app → nothing to watch.
@@ -544,7 +589,9 @@ class TrnscrbApp(rumps.App):
         if self._call_names_watch is None:
             return None
         try:
-            result = self._call_names_watch.stop_and_attr(segments, my_names=[evt.get("title", "")] if evt else [])
+            result = self._call_names_watch.stop_and_attr(
+                segments, my_names=[evt.get("title", "")] if evt else []
+            )
             if result is None:
                 return None
             name_map = result.get("name_map", {})
@@ -556,7 +603,8 @@ class TrnscrbApp(rumps.App):
                         seg["speaker"] = new
                 _log.info(
                     "Call names: named %d/%d segments (%s participants)",
-                    len(name_map), len(segments),
+                    len(name_map),
+                    len(segments),
                     ", ".join(result.get("participants", [])),
                 )
             return result
@@ -706,6 +754,10 @@ class TrnscrbApp(rumps.App):
         from trnscrb import dictation as d
 
         if getattr(self, "_dict_preset", None):
+            _log.warning(
+                "dictation start refused: a dictation is already running (preset=%s)",
+                self._dict_preset,
+            )
             _notify(
                 "Trnscrb",
                 f"{d.preset_label(preset)} refused",
@@ -713,6 +765,7 @@ class TrnscrbApp(rumps.App):
             )
             return False
         if self._current_state == "recording":
+            _log.warning("dictation start refused: a meeting is recording")
             _notify(
                 "Trnscrb",
                 f"{d.preset_label(preset)} refused",
@@ -724,6 +777,7 @@ class TrnscrbApp(rumps.App):
         try:
             recorder.start()
         except Exception as e:
+            _log.warning("dictation recorder failed to start: %s", e, exc_info=True)
             _notify("Trnscrb", "Dictation failed to start", str(e)[:180])
             return False
 
@@ -738,6 +792,7 @@ class TrnscrbApp(rumps.App):
         self._show_dictation_hud()
         self._set_state("dictating")
 
+        threading.Thread(target=self._dict_preload, daemon=True).start()
         threading.Thread(target=self._dict_live_loop, args=(recorder,), daemon=True).start()
         threading.Thread(target=self._dict_silence_loop, args=(recorder, ptt), daemon=True).start()
 
@@ -873,6 +928,35 @@ class TrnscrbApp(rumps.App):
         )
         self._process_thread.start()
 
+    def _discard_dictation(self) -> None:
+        """Clear dictation state whose recorder is gone, without transcribing.
+
+        A wedged session (the recorder died or was released while
+        ``_dict_preset`` stayed set) has no audio left to finish; keeping
+        the state only blocks every later start. Called from the 5 s tick,
+        so UI mutation stays on the main thread.
+        """
+        preset = getattr(self, "_dict_preset", None)
+        if preset is None:
+            return
+        _log.warning(
+            "Discarding wedged dictation (preset=%s): its recorder is not running",
+            preset,
+        )
+        self._dict_preset = None
+        self._dict_started_at = None
+        self._recorder = None
+        self._dict_stop_requested = False
+        self._dict_live_stop.set()
+        self._hide_dictation_hud()
+        if self._current_state == "dictating":
+            self._set_state("idle")
+        _notify(
+            "Trnscrb",
+            "Dictation discarded",
+            "Its recorder stopped while it was running — nothing was saved.",
+        )
+
     # ── push-to-talk: hold a key to dictate, release to stop ─────────────────
 
     def _ptt_check(self, _timer=None):
@@ -885,6 +969,19 @@ class TrnscrbApp(rumps.App):
         ``trnscrb status``.
         """
         self._ptt_pick_up_selftest()
+        # Self-heal a wedged dictation: its state outlived the recorder, and
+        # with ``_dict_preset`` set every later start is refused "a dictation
+        # is already running". A live dictation always owns a recording
+        # recorder, so no-recording is a stale state by definition. A
+        # missing recorder attribute means the state cannot be read — that
+        # is left alone (dictation state is set lazily, not in __init__).
+        recorder = getattr(self, "_recorder", _RECORDER_MISSING)
+        if (
+            getattr(self, "_dict_preset", None) is not None
+            and recorder is not _RECORDER_MISSING
+            and not (recorder is not None and recorder.is_recording)
+        ):
+            self._discard_dictation()
         spec = str(get_setting("dictation_ptt_key") or "").strip()
         key = hotkey.parse(spec)
         if key is None:
@@ -1316,6 +1413,18 @@ class TrnscrbApp(rumps.App):
         if self._current_state != "dictating":
             if self._hud_window is not None:
                 self._hide_dictation_hud()
+            # Wedge self-heal: a dictation can outlive the "dictating" state
+            # (a meeting took the state machine over it), and this timer is
+            # the only thing that acts on the auto-stop flag. Acting on it
+            # here un-wedges _dict_preset, which otherwise refuses every
+            # later start with "a dictation is already running".
+            if self._dict_stop_requested and getattr(self, "_dict_preset", None):
+                _log.warning(
+                    "Acting on a dictation stop request while state=%s — "
+                    "the dictation outlived its state",
+                    self._current_state,
+                )
+                self.stop_dictation(None)
             return
         if self._dict_stop_requested:
             self.stop_dictation(None)
@@ -2322,7 +2431,15 @@ class TrnscrbApp(rumps.App):
             self._stop_item.title = "Stop Transcribing"
             self._stop_item.set_callback(None)
 
-        self._stop_dict_item.set_callback(self.stop_dictation if state == "dictating" else None)
+        # Stop Dictation stays enabled while a dictation is live, even when the
+        # state machine is elsewhere: a wedged session (state outlived by a meeting)
+        # must remain stoppable, or nothing but a restart could clear it.
+        stop_dict = (
+            self.stop_dictation
+            if state == "dictating" or getattr(self, "_dict_preset", None)
+            else None
+        )
+        self._stop_dict_item.set_callback(stop_dict)
         self._set_icon_state(state)
 
     def _set_icon_state(self, state: str):
