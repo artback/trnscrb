@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -145,6 +146,24 @@ class StartDictationTest(unittest.TestCase):
         self.assertIs(app._dict_save_note, True)
         self.assertEqual(app._dict_preset, "message")
 
+    def test_start_warms_transcription_models(self):
+        """After an idle unload the models are cold — starting the load in
+        parallel with the dictation keeps the post-release transcribe fast."""
+        app = _app()
+        with (
+            mock.patch.object(menu_bar.rec_module, "Recorder"),
+            mock.patch.object(menu_bar, "_notify"),
+            mock.patch.object(d, "live_transcribe"),
+            mock.patch.object(d, "silence_watchdog"),
+            mock.patch.object(menu_bar.transcriber, "preload") as preload,
+        ):
+            app._show_dictation_hud = mock.Mock()
+            app._start_dictation("message", True)
+        deadline = time.time() + 5
+        while not preload.called and time.time() < deadline:
+            time.sleep(0.01)
+        preload.assert_called_once_with()
+
     def test_live_text_accumulates(self):
         app = _app()
         app._on_live_text("I hope testing")
@@ -224,3 +243,76 @@ class DictationSignalTest(unittest.TestCase):
         with mock.patch.object(d, "_START_REQUEST_FILE", request_file):
             app._on_dictation_signal()
         app.stop_dictation.assert_called_once_with(None)
+
+
+class WedgeSelfHealTest(unittest.TestCase):
+    """A dictation whose state outlives its recorder must not wedge every
+    later start ("a dictation is already running"). The HUD timer acts on
+    the auto-stop flag regardless of the state machine; the 5 s tick
+    discards sessions whose recorder is gone."""
+
+    def test_hud_stop_request_acts_outside_dictating_state(self):
+        """A meeting took the state over the dictation: the stop request
+        must still fire, or _dict_preset wedges forever."""
+        app = _app()
+        app._current_state = "idle"
+        app._dict_preset = "message"
+        app._dict_stop_requested = True
+        app.stop_dictation = mock.Mock()
+        app._update_hud(None)
+        app.stop_dictation.assert_called_once_with(None)
+
+    def test_hud_stop_request_without_preset_is_noop(self):
+        app = _app()
+        app._current_state = "idle"
+        app._dict_preset = None
+        app._dict_stop_requested = True
+        app.stop_dictation = mock.Mock()
+        app._update_hud(None)
+        app.stop_dictation.assert_not_called()
+
+    def _ptt_tick_app(self, recording: bool):
+        app = _app()
+        app._dict_preset = "message"
+        rec = mock.Mock()
+        rec.is_recording = recording
+        app._recorder = rec
+        app._current_state = "dictating"
+        app._ptt_monitor = None
+        app._ptt_armed_spec = None
+        app._ptt_pick_up_selftest = mock.Mock()
+        app._ptt_item = mock.Mock()
+        app._hide_dictation_hud = mock.Mock()
+        app._discard_dictation = mock.Mock()
+        return app
+
+    def test_ptt_check_discards_wedged_dictation(self):
+        app = self._ptt_tick_app(recording=False)
+        with mock.patch.object(menu_bar, "get_setting", return_value=""):
+            app._ptt_check()
+        app._discard_dictation.assert_called_once()
+
+    def test_ptt_check_keeps_live_dictation(self):
+        app = self._ptt_tick_app(recording=True)
+        with mock.patch.object(menu_bar, "get_setting", return_value=""):
+            app._ptt_check()
+        app._discard_dictation.assert_not_called()
+
+    def test_discard_clears_state_without_transcribing(self):
+        app = _app()
+        app._current_state = "dictating"
+        app._dict_preset = "message"
+        app._recorder = mock.Mock()
+        with mock.patch.object(menu_bar, "_notify") as notify:
+            app._discard_dictation()
+        self.assertIsNone(app._dict_preset)
+        self.assertIsNone(app._recorder)
+        self.assertFalse(app._dict_stop_requested)
+        self.assertEqual(app._current_state, "idle")
+        notify.assert_called_once()
+
+    def test_discard_noop_without_preset(self):
+        app = _app()
+        with mock.patch.object(menu_bar, "_notify") as notify:
+            app._discard_dictation()
+        notify.assert_not_called()
