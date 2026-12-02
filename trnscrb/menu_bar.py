@@ -2556,7 +2556,15 @@ def _log_accessibility_trust() -> None:
 def main():
     import AppKit
 
+    from trnscrb.process_reaper import reap_stale
     from trnscrb.single_instance import SingleInstance
+
+    # Before the instance lock: a stale menu bar app from a deleted install
+    # can still hold it, and would then make this startup exit forever.
+    try:
+        reap_stale()
+    except Exception:
+        _log.warning("Stale process cleanup failed — continuing", exc_info=True)
 
     # Hold for the whole app lifetime; a second copy (manual start while the
     # launchd one runs, or vice versa) exits cleanly instead of double-recording.
