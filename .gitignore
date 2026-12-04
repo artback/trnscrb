@@ -11,6 +11,9 @@ build/
 # macOS
 .DS_Store
 
+# Swift
+swift/.build/
+
 # Runtime artefacts
 *.wav
 *.log
