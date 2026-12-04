@@ -1,0 +1,46 @@
+name: Swift
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  core-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0.3"
+      - name: Build
+        run: swift build
+        working-directory: swift
+      - name: Test
+        run: swift test
+        working-directory: swift
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build
+        working-directory: swift
+      - name: Test
+        run: swift test
+        working-directory: swift
+
+  # Regenerate the golden fixtures with the runner's Python and fail if they
+  # drift — catches cross-version casefolding/formatting changes in the
+  # Python implementation.
+  fixture-drift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Regenerate fixtures
+        run: uv run --python 3.12 --no-project python swift/Scripts/gen_fixtures.py
+      - name: Check for drift
+        run: git diff --exit-code swift/Tests/TrnscrbCoreTests/Fixtures
