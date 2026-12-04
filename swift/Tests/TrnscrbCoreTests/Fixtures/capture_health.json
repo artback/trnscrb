@@ -1,0 +1,158 @@
+[
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "recorded": 20.0,
+      "system_audio": true,
+      "echo": false
+    },
+    "expected": {
+      "recorded": 20.0,
+      "speech": 18.5,
+      "speech_ratio": 0.925,
+      "system_audio": true,
+      "echo": false,
+      "mostly_silent": false
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "recorded": 20.0,
+      "system_audio": false,
+      "echo": false
+    },
+    "expected": {
+      "recorded": 20.0,
+      "speech": 18.5,
+      "speech_ratio": 0.925,
+      "system_audio": false,
+      "echo": false,
+      "mostly_silent": false
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "recorded": 0.0,
+      "system_audio": true,
+      "echo": false
+    },
+    "expected": {
+      "recorded": 0.0,
+      "speech": 18.5,
+      "speech_ratio": 0.0,
+      "system_audio": true,
+      "echo": false,
+      "mostly_silent": false
+    }
+  },
+  {
+    "input": {
+      "segments": [],
+      "recorded": 3600.0,
+      "system_audio": true,
+      "echo": false
+    },
+    "expected": {
+      "recorded": 3600.0,
+      "speech": 0.0,
+      "speech_ratio": 0.0,
+      "system_audio": true,
+      "echo": false,
+      "mostly_silent": true
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "recorded": 20.0,
+      "system_audio": true,
+      "echo": true
+    },
+    "expected": {
+      "recorded": 20.0,
+      "speech": 18.5,
+      "speech_ratio": 0.925,
+      "system_audio": true,
+      "echo": true,
+      "mostly_silent": false
+    }
+  }
+]

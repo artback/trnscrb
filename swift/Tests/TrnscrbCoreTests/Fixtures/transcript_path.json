@@ -1,0 +1,30 @@
+[
+  {
+    "input": {
+      "name": "Team sync",
+      "started_at": "2026-08-05T10:02:56"
+    },
+    "expected": "2026-08-05_10-02-56_Team-sync.txt"
+  },
+  {
+    "input": {
+      "name": "Google Meet — Q4 & review",
+      "started_at": "2026-08-05T10:02:56"
+    },
+    "expected": "2026-08-05_10-02-56_Google-Meet---Q4---review.txt"
+  },
+  {
+    "input": {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "started_at": "2026-08-05T10:02:56"
+    },
+    "expected": "2026-08-05_10-02-56_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt"
+  },
+  {
+    "input": {
+      "name": "plain",
+      "started_at": "1999-01-01T00:00:00"
+    },
+    "expected": "1999-01-01_00-00-00_plain.txt"
+  }
+]

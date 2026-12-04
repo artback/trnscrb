@@ -1,0 +1,426 @@
+[
+  {
+    "input": "",
+    "expected": {
+      "clean_filler": "",
+      "collapse": "",
+      "readable": ""
+    }
+  },
+  {
+    "input": "single word",
+    "expected": {
+      "clean_filler": "single word",
+      "collapse": "single word",
+      "readable": "single word"
+    }
+  },
+  {
+    "input": "um you you you know",
+    "expected": {
+      "clean_filler": "you you you know",
+      "collapse": "um you know",
+      "readable": "you know"
+    }
+  },
+  {
+    "input": "the the the",
+    "expected": {
+      "clean_filler": "the the the",
+      "collapse": "the",
+      "readable": "the"
+    }
+  },
+  {
+    "input": "the the the the the",
+    "expected": {
+      "clean_filler": "the the the the the",
+      "collapse": "the",
+      "readable": "the"
+    }
+  },
+  {
+    "input": "I think I think",
+    "expected": {
+      "clean_filler": "I think I think",
+      "collapse": "I think",
+      "readable": "I think"
+    }
+  },
+  {
+    "input": "I think I think I think",
+    "expected": {
+      "clean_filler": "I think I think I think",
+      "collapse": "I think",
+      "readable": "I think"
+    }
+  },
+  {
+    "input": "I think I think I think I think",
+    "expected": {
+      "clean_filler": "I think I think I think I think",
+      "collapse": "I think",
+      "readable": "I think"
+    }
+  },
+  {
+    "input": "you you you.",
+    "expected": {
+      "clean_filler": "you you you.",
+      "collapse": "you.",
+      "readable": "you."
+    }
+  },
+  {
+    "input": "you you you, you",
+    "expected": {
+      "clean_filler": "you you you, you",
+      "collapse": "you,",
+      "readable": "you,"
+    }
+  },
+  {
+    "input": "very very good",
+    "expected": {
+      "clean_filler": "very very good",
+      "collapse": "very very good",
+      "readable": "very very good"
+    }
+  },
+  {
+    "input": "very very very good",
+    "expected": {
+      "clean_filler": "very very very good",
+      "collapse": "very good",
+      "readable": "very good"
+    }
+  },
+  {
+    "input": "I I I I I",
+    "expected": {
+      "clean_filler": "I I I I I",
+      "collapse": "I",
+      "readable": "I"
+    }
+  },
+  {
+    "input": "it's it's it's",
+    "expected": {
+      "clean_filler": "it's it's it's",
+      "collapse": "it's",
+      "readable": "it's"
+    }
+  },
+  {
+    "input": "don't don't don't",
+    "expected": {
+      "clean_filler": "don't don't don't",
+      "collapse": "don't",
+      "readable": "don't"
+    }
+  },
+  {
+    "input": "don't don't",
+    "expected": {
+      "clean_filler": "don't don't",
+      "collapse": "don't",
+      "readable": "don't"
+    }
+  },
+  {
+    "input": "you know you know what",
+    "expected": {
+      "clean_filler": "you know you know what",
+      "collapse": "you know what",
+      "readable": "you know what"
+    }
+  },
+  {
+    "input": "like like like like",
+    "expected": {
+      "clean_filler": "like like like like",
+      "collapse": "like",
+      "readable": "like"
+    }
+  },
+  {
+    "input": "mhm mhm mhm",
+    "expected": {
+      "clean_filler": "",
+      "collapse": "mhm",
+      "readable": ""
+    }
+  },
+  {
+    "input": "uhm um um",
+    "expected": {
+      "clean_filler": "",
+      "collapse": "uhm um um",
+      "readable": ""
+    }
+  },
+  {
+    "input": "Erm... you know?",
+    "expected": {
+      "clean_filler": "... you know?",
+      "collapse": "Erm... you know?",
+      "readable": "... you know?"
+    }
+  },
+  {
+    "input": "STRASSE strasse Strasse",
+    "expected": {
+      "clean_filler": "STRASSE strasse Strasse",
+      "collapse": "STRASSE",
+      "readable": "STRASSE"
+    }
+  },
+  {
+    "input": "straße straße STRASSE",
+    "expected": {
+      "clean_filler": "straße straße STRASSE",
+      "collapse": "straße",
+      "readable": "straße"
+    }
+  },
+  {
+    "input": "äh, das ist gut",
+    "expected": {
+      "clean_filler": "das ist gut",
+      "collapse": "äh, das ist gut",
+      "readable": "das ist gut"
+    }
+  },
+  {
+    "input": "Das ist, das ist ein Test",
+    "expected": {
+      "clean_filler": "Das ist, das ist ein Test",
+      "collapse": "Das ist, ein Test",
+      "readable": "Das ist, ein Test"
+    }
+  },
+  {
+    "input": "café café café",
+    "expected": {
+      "clean_filler": "café café café",
+      "collapse": "café",
+      "readable": "café"
+    }
+  },
+  {
+    "input": "café café",
+    "expected": {
+      "clean_filler": "café café",
+      "collapse": "café café",
+      "readable": "café café"
+    }
+  },
+  {
+    "input": "I, I, I, mean it",
+    "expected": {
+      "clean_filler": "I, I, I, mean it",
+      "collapse": "I, mean it",
+      "readable": "I, mean it"
+    }
+  },
+  {
+    "input": "um, uh, hello",
+    "expected": {
+      "clean_filler": "hello",
+      "collapse": "um, uh, hello",
+      "readable": "hello"
+    }
+  },
+  {
+    "input": ",,, ;;; ???",
+    "expected": {
+      "clean_filler": ";;; ???",
+      "collapse": ",,, ;;; ???",
+      "readable": ";;; ???"
+    }
+  },
+  {
+    "input": "a  b\tc   d",
+    "expected": {
+      "clean_filler": "a b\tc d",
+      "collapse": "a b c d",
+      "readable": "a b c d"
+    }
+  },
+  {
+    "input": "He's here. He's here. He's here!",
+    "expected": {
+      "clean_filler": "He's here. He's here. He's here!",
+      "collapse": "He's here.",
+      "readable": "He's here."
+    }
+  },
+  {
+    "input": "so so so much fun",
+    "expected": {
+      "clean_filler": "so so so much fun",
+      "collapse": "so much fun",
+      "readable": "so much fun"
+    }
+  },
+  {
+    "input": "there there, I told you",
+    "expected": {
+      "clean_filler": "there there, I told you",
+      "collapse": "there, I told you",
+      "readable": "there, I told you"
+    }
+  },
+  {
+    "input": "well well well",
+    "expected": {
+      "clean_filler": "well well well",
+      "collapse": "well",
+      "readable": "well"
+    }
+  },
+  {
+    "input": "this this that that",
+    "expected": {
+      "clean_filler": "this this that that",
+      "collapse": "this that",
+      "readable": "this that"
+    }
+  },
+  {
+    "input": "one two one two one two",
+    "expected": {
+      "clean_filler": "one two one two one two",
+      "collapse": "one two",
+      "readable": "one two"
+    }
+  },
+  {
+    "input": "one two one two",
+    "expected": {
+      "clean_filler": "one two one two",
+      "collapse": "one two",
+      "readable": "one two"
+    }
+  },
+  {
+    "input": "I'm I'm I'm done",
+    "expected": {
+      "clean_filler": "I'm I'm I'm done",
+      "collapse": "I'm done",
+      "readable": "I'm done"
+    }
+  },
+  {
+    "input": "we're we're going",
+    "expected": {
+      "clean_filler": "we're we're going",
+      "collapse": "we're going",
+      "readable": "we're going"
+    }
+  },
+  {
+    "input": "the the.",
+    "expected": {
+      "clean_filler": "the the.",
+      "collapse": "the.",
+      "readable": "the."
+    }
+  },
+  {
+    "input": "that's that's that's all",
+    "expected": {
+      "clean_filler": "that's that's that's all",
+      "collapse": "that's all",
+      "readable": "that's all"
+    }
+  },
+  {
+    "input": "a long sentence with um, uh, and euh scattered through it, the the words continue",
+    "expected": {
+      "clean_filler": "a long sentence with , and scattered through it, the the words continue",
+      "collapse": "a long sentence with um, uh, and euh scattered through it, the words continue",
+      "readable": "a long sentence with , and scattered through it, the words continue"
+    }
+  },
+  {
+    "input": "x-y-x-y",
+    "expected": {
+      "clean_filler": "x-y-x-y",
+      "collapse": "x-y-x-y",
+      "readable": "x-y-x-y"
+    }
+  },
+  {
+    "input": "Übungsübungen",
+    "expected": {
+      "clean_filler": "Übungsübungen",
+      "collapse": "Übungsübungen",
+      "readable": "Übungsübungen"
+    }
+  },
+  {
+    "input": "… … …",
+    "expected": {
+      "clean_filler": "… … …",
+      "collapse": "… … …",
+      "readable": "… … …"
+    }
+  },
+  {
+    "input": "word,word,word",
+    "expected": {
+      "clean_filler": "word,word,word",
+      "collapse": "word,word,word",
+      "readable": "word,word,word"
+    }
+  },
+  {
+    "input": "Straße STRASSE straße",
+    "expected": {
+      "clean_filler": "Straße STRASSE straße",
+      "collapse": "Straße",
+      "readable": "Straße"
+    }
+  },
+  {
+    "input": "straße, Straße.",
+    "expected": {
+      "clean_filler": "straße, Straße.",
+      "collapse": "straße, Straße.",
+      "readable": "straße, Straße."
+    }
+  },
+  {
+    "input": "µ μ µ",
+    "expected": {
+      "clean_filler": "µ μ µ",
+      "collapse": "µ",
+      "readable": "µ"
+    }
+  },
+  {
+    "input": "ϐ ϐ",
+    "expected": {
+      "clean_filler": "ϐ ϐ",
+      "collapse": "ϐ ϐ",
+      "readable": "ϐ ϐ"
+    }
+  },
+  {
+    "input": "ﬁ ﬁ ﬁ",
+    "expected": {
+      "clean_filler": "ﬁ ﬁ ﬁ",
+      "collapse": "ﬁ",
+      "readable": "ﬁ"
+    }
+  },
+  {
+    "input": "Ω Ω",
+    "expected": {
+      "clean_filler": "Ω Ω",
+      "collapse": "Ω Ω",
+      "readable": "Ω Ω"
+    }
+  }
+]
