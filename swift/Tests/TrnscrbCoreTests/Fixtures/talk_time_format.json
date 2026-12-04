@@ -1,0 +1,67 @@
+[
+  {
+    "stats": {
+      "totals": {
+        "Me": 11.5,
+        "Jane": 7.0
+      },
+      "total": 18.5,
+      "turns": 2,
+      "longest_monologue": 12.0,
+      "longest_monologue_speaker": "Me"
+    },
+    "expected": "Talk time:\n  Me              0m11s    62%\n  Jane            0m07s    38%\n  turns               2"
+  },
+  {
+    "stats": {
+      "totals": {
+        "Me": 11.5,
+        "Jane": 9.0,
+        "John": 6.0
+      },
+      "total": 26.5,
+      "turns": 5,
+      "longest_monologue": 7.5,
+      "longest_monologue_speaker": "Me"
+    },
+    "expected": "Talk time:\n  Me              0m11s    43%\n  Jane            0m09s    34%\n  John            0m06s    23%\n  turns               5"
+  },
+  {
+    "stats": {
+      "totals": {
+        "Unknown": 10.0,
+        "Alice": 5.0
+      },
+      "total": 15.0,
+      "turns": 2,
+      "longest_monologue": 10.0,
+      "longest_monologue_speaker": "Unknown"
+    },
+    "expected": "Talk time:\n  Unknown         0m10s    67%\n  Alice           0m05s    33%\n  turns               2"
+  },
+  {
+    "stats": {
+      "totals": {
+        "Unknown": 9.0
+      },
+      "total": 9.0,
+      "turns": 1,
+      "longest_monologue": 9.0,
+      "longest_monologue_speaker": "Unknown"
+    },
+    "expected": ""
+  },
+  {
+    "stats": {
+      "totals": {
+        "Me": 2000.0,
+        "Jane": 2099.0
+      },
+      "total": 4099.0,
+      "turns": 2,
+      "longest_monologue": 2099.0,
+      "longest_monologue_speaker": "Jane"
+    },
+    "expected": "Talk time:\n  Jane           34m59s    51%\n  Me             33m20s    49%\n  turns               2\n  longest        34m59s  (Jane)"
+  }
+]

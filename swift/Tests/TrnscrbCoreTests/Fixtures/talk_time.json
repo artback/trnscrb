@@ -1,0 +1,195 @@
+[
+  {
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 5.0,
+        "speaker": "Me",
+        "text": "Hello there"
+      },
+      {
+        "start": 5.5,
+        "end": 12.0,
+        "speaker": "Me",
+        "text": "How are you doing?"
+      },
+      {
+        "start": 13.0,
+        "end": 20.0,
+        "speaker": "Jane",
+        "text": "I'm fine thanks"
+      }
+    ],
+    "expected": {
+      "totals": {
+        "Me": 11.5,
+        "Jane": 7.0
+      },
+      "total": 18.5,
+      "turns": 2,
+      "longest_monologue": 12.0,
+      "longest_monologue_speaker": "Me"
+    }
+  },
+  {
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 4.0,
+        "speaker": "Me",
+        "text": "um let's start"
+      },
+      {
+        "start": 4.5,
+        "end": 10.0,
+        "speaker": "Jane",
+        "text": "the the agenda"
+      },
+      {
+        "start": 10.5,
+        "end": 18.0,
+        "speaker": "Me",
+        "text": "I think I think we ship"
+      },
+      {
+        "start": 20.0,
+        "end": 26.0,
+        "speaker": "John",
+        "text": "sounds good to me"
+      },
+      {
+        "start": 26.5,
+        "end": 30.0,
+        "speaker": "Jane",
+        "text": "I agree"
+      }
+    ],
+    "expected": {
+      "totals": {
+        "Me": 11.5,
+        "Jane": 9.0,
+        "John": 6.0
+      },
+      "total": 26.5,
+      "turns": 5,
+      "longest_monologue": 7.5,
+      "longest_monologue_speaker": "Me"
+    }
+  },
+  {
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 5.0,
+        "text": "no speaker here"
+      },
+      {
+        "start": 5.0,
+        "end": 10.0,
+        "speaker": "",
+        "text": "empty speaker"
+      },
+      {
+        "start": 10.0,
+        "end": 15.0,
+        "speaker": "Alice",
+        "text": "named"
+      }
+    ],
+    "expected": {
+      "totals": {
+        "Unknown": 10.0,
+        "Alice": 5.0
+      },
+      "total": 15.0,
+      "turns": 2,
+      "longest_monologue": 10.0,
+      "longest_monologue_speaker": "Unknown"
+    }
+  },
+  {
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 5.0,
+        "text": "unknown"
+      },
+      {
+        "start": 5.0,
+        "end": 9.0,
+        "speaker": "Unknown",
+        "text": "still"
+      }
+    ],
+    "expected": {
+      "totals": {
+        "Unknown": 9.0
+      },
+      "total": 9.0,
+      "turns": 1,
+      "longest_monologue": 9.0,
+      "longest_monologue_speaker": "Unknown"
+    }
+  },
+  {
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 2000.0,
+        "speaker": "Me",
+        "text": "long talk"
+      },
+      {
+        "start": 2001.0,
+        "end": 4100.0,
+        "speaker": "Jane",
+        "text": "even longer"
+      }
+    ],
+    "expected": {
+      "totals": {
+        "Me": 2000.0,
+        "Jane": 2099.0
+      },
+      "total": 4099.0,
+      "turns": 2,
+      "longest_monologue": 2099.0,
+      "longest_monologue_speaker": "Jane"
+    }
+  },
+  {
+    "segments": [
+      {
+        "start": 5.0,
+        "end": 5.0,
+        "speaker": "Me",
+        "text": "zero length"
+      },
+      {
+        "start": 10.0,
+        "end": 8.0,
+        "speaker": "Me",
+        "text": "inverted"
+      },
+      {
+        "start": 20.0,
+        "end": 25.0,
+        "speaker": "Me",
+        "text": "real"
+      }
+    ],
+    "expected": {
+      "totals": {
+        "Me": 5.0
+      },
+      "total": 5.0,
+      "turns": 1,
+      "longest_monologue": 5.0,
+      "longest_monologue_speaker": "Me"
+    }
+  },
+  {
+    "segments": [],
+    "expected": {}
+  }
+]

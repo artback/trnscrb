@@ -1,0 +1,42 @@
+[
+  {
+    "seconds": 0.0,
+    "mmss": "00:00",
+    "duration": "0m00s"
+  },
+  {
+    "seconds": 5.0,
+    "mmss": "00:05",
+    "duration": "0m05s"
+  },
+  {
+    "seconds": 59.999,
+    "mmss": "00:59",
+    "duration": "0m59s"
+  },
+  {
+    "seconds": 60.0,
+    "mmss": "01:00",
+    "duration": "1m00s"
+  },
+  {
+    "seconds": 3599,
+    "mmss": "59:59",
+    "duration": "59m59s"
+  },
+  {
+    "seconds": 3600,
+    "mmss": "60:00",
+    "duration": "1h00m"
+  },
+  {
+    "seconds": 6000.4,
+    "mmss": "100:00",
+    "duration": "1h40m"
+  },
+  {
+    "seconds": 6005,
+    "mmss": "100:05",
+    "duration": "1h40m"
+  }
+]

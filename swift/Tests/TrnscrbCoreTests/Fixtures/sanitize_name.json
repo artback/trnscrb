@@ -1,0 +1,30 @@
+[
+  {
+    "input": "Team sync",
+    "expected": "Team-sync"
+  },
+  {
+    "input": "Google Meet — Q4 planning & review",
+    "expected": "Google-Meet---Q4-planning---review"
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "input": "Übungs-Abend #42",
+    "expected": "-bungs-Abend--42"
+  },
+  {
+    "input": "  spaces   ",
+    "expected": "--spaces---"
+  },
+  {
+    "input": "slash/path:colon",
+    "expected": "slash-path-colon"
+  },
+  {
+    "input": "",
+    "expected": ""
+  }
+]

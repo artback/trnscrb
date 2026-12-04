@@ -1,0 +1,57 @@
+[
+  {
+    "health": {
+      "recorded": 30.0,
+      "speech": 26.5,
+      "speech_ratio": 0.8833333333333333,
+      "system_audio": true,
+      "echo": false,
+      "mostly_silent": false
+    },
+    "expected": "Captured: mic + system audio · 0m30s recorded · 0m26s speech (88%)"
+  },
+  {
+    "health": {
+      "recorded": 20.0,
+      "speech": 18.5,
+      "speech_ratio": 0.925,
+      "system_audio": false,
+      "echo": false,
+      "mostly_silent": false
+    },
+    "expected": "Captured: microphone only · 0m20s recorded · 0m18s speech (92%)\n  ⚠︎ Other participants were not captured — check Screen Recording permission."
+  },
+  {
+    "health": {
+      "recorded": 3600.0,
+      "speech": 0.0,
+      "speech_ratio": 0.0,
+      "system_audio": true,
+      "echo": false,
+      "mostly_silent": true
+    },
+    "expected": "Captured: mic + system audio · 1h00m recorded · 0m00s speech (0%)\n  ⚠︎ Mostly silence — the meeting may have ended while a tab stayed open."
+  },
+  {
+    "health": {
+      "recorded": 20.0,
+      "speech": 18.5,
+      "speech_ratio": 0.925,
+      "system_audio": true,
+      "echo": true,
+      "mostly_silent": false
+    },
+    "expected": "Captured: mic + system audio · 0m20s recorded · 0m18s speech (92%)\n  ⚠︎ Mic picked up the call audio — the other side's words may be doubled (headphones avoid this)."
+  },
+  {
+    "health": {
+      "recorded": 0.0,
+      "speech": 0.0,
+      "speech_ratio": 0.0,
+      "system_audio": true,
+      "echo": false,
+      "mostly_silent": false
+    },
+    "expected": ""
+  }
+]

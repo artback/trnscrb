@@ -1,0 +1,527 @@
+[
+  {
+    "input": {
+      "segments": [],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Empty meeting",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Empty meeting\nDate:    2026-08-05 10:02\nDuration: 00:00\n\n============================================================\n"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Team sync",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Team sync\nDate:    2026-08-05 10:02\nDuration: 00:20\n\nTalk time:\n  Me              0m11s    62%\n  Jane            0m07s    38%\n  turns               2\n\n============================================================\n\n[Me]\n  00:00  Hello there\n  00:05  How are you doing?\n\n[Jane]\n  00:13  I'm fine thanks"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "speaker": "Me",
+          "text": "um let's start"
+        },
+        {
+          "start": 4.5,
+          "end": 10.0,
+          "speaker": "Jane",
+          "text": "the the agenda"
+        },
+        {
+          "start": 10.5,
+          "end": 18.0,
+          "speaker": "Me",
+          "text": "I think I think we ship"
+        },
+        {
+          "start": 20.0,
+          "end": 26.0,
+          "speaker": "John",
+          "text": "sounds good to me"
+        },
+        {
+          "start": 26.5,
+          "end": 30.0,
+          "speaker": "Jane",
+          "text": "I agree"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Planning",
+      "bookmarks": null,
+      "health": {
+        "recorded": 30.0,
+        "speech": 26.5,
+        "speech_ratio": 0.8833333333333333,
+        "system_audio": true,
+        "echo": false,
+        "mostly_silent": false
+      },
+      "ai_summary": "## Summary\n\nWe ship.",
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Planning\nDate:    2026-08-05 10:02\nDuration: 00:30\n\n## Summary\n\nWe ship.\n\nCaptured: mic + system audio · 0m30s recorded · 0m26s speech (88%)\n\nTalk time:\n  Me              0m11s    43%\n  Jane            0m09s    34%\n  John            0m06s    23%\n  turns               5\n\n============================================================\n\n[Me]\n  00:00  let's start\n\n[Jane]\n  00:04  the agenda\n\n[Me]\n  00:10  I think we ship\n\n[John]\n  00:20  sounds good to me\n\n[Jane]\n  00:26  I agree"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "speaker": "Me",
+          "text": "um let's start"
+        },
+        {
+          "start": 4.5,
+          "end": 10.0,
+          "speaker": "Jane",
+          "text": "the the agenda"
+        },
+        {
+          "start": 10.5,
+          "end": 18.0,
+          "speaker": "Me",
+          "text": "I think I think we ship"
+        },
+        {
+          "start": 20.0,
+          "end": 26.0,
+          "speaker": "John",
+          "text": "sounds good to me"
+        },
+        {
+          "start": 26.5,
+          "end": 30.0,
+          "speaker": "Jane",
+          "text": "I agree"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Planning",
+      "bookmarks": [
+        {
+          "at": 6.0,
+          "label": "agenda"
+        },
+        {
+          "at": 21.0,
+          "label": ""
+        }
+      ],
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Planning\nDate:    2026-08-05 10:02\nDuration: 00:30\n\nTalk time:\n  Me              0m11s    43%\n  Jane            0m09s    34%\n  John            0m06s    23%\n  turns               5\n\nBookmarks:\n  ⭐ 00:06  agenda\n  ⭐ 00:21\n\n============================================================\n\n[Me]\n  00:00  let's start\n\n[Jane]\n  00:04  the agenda\n\n  ⭐ 00:06  agenda\n\n[Me]\n  00:10  I think we ship\n\n[John]\n  00:20  sounds good to me\n\n  ⭐ 00:21\n\n[Jane]\n  00:26  I agree"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Tail mark",
+      "bookmarks": [
+        {
+          "at": 999.0,
+          "label": "end"
+        }
+      ],
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Tail mark\nDate:    2026-08-05 10:02\nDuration: 00:20\n\nTalk time:\n  Me              0m11s    62%\n  Jane            0m07s    38%\n  turns               2\n\nBookmarks:\n  ⭐ 16:39  end\n\n============================================================\n\n[Me]\n  00:00  Hello there\n  00:05  How are you doing?\n\n[Jane]\n  00:13  I'm fine thanks\n  ⭐ 16:39  end"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "text": "no speaker here"
+        },
+        {
+          "start": 5.0,
+          "end": 10.0,
+          "speaker": "",
+          "text": "empty speaker"
+        },
+        {
+          "start": 10.0,
+          "end": 15.0,
+          "speaker": "Alice",
+          "text": "named"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Missing speakers",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Missing speakers\nDate:    2026-08-05 10:02\nDuration: 00:15\n\nTalk time:\n  Unknown         0m10s    67%\n  Alice           0m05s    33%\n  turns               2\n\n============================================================\n\n[Unknown]\n  00:00  no speaker here\n  00:05  empty speaker\n\n[Alice]\n  00:10  named"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "text": "unknown"
+        },
+        {
+          "start": 5.0,
+          "end": 9.0,
+          "speaker": "Unknown",
+          "text": "still"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Unknown only",
+      "bookmarks": null,
+      "health": {
+        "recorded": 20.0,
+        "speech": 18.5,
+        "speech_ratio": 0.925,
+        "system_audio": false,
+        "echo": false,
+        "mostly_silent": false
+      },
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Unknown only\nDate:    2026-08-05 10:02\nDuration: 00:09\n\nCaptured: microphone only · 0m20s recorded · 0m18s speech (92%)\n  ⚠︎ Other participants were not captured — check Screen Recording permission.\n\n============================================================\n\n[Unknown]\n  00:00  unknown\n  00:05  still"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 2000.0,
+          "speaker": "Me",
+          "text": "long talk"
+        },
+        {
+          "start": 2001.0,
+          "end": 4100.0,
+          "speaker": "Jane",
+          "text": "even longer"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Long meeting",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Long meeting\nDate:    2026-08-05 10:02\nDuration: 68:20\n\nTalk time:\n  Jane           34m59s    51%\n  Me             33m20s    49%\n  turns               2\n  longest        34m59s  (Jane)\n\n============================================================\n\n[Me]\n  00:00  long talk\n\n[Jane]\n  33:21  even longer"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "one"
+        },
+        {
+          "start": 100.0,
+          "end": 105.0,
+          "speaker": "Me",
+          "text": "two after a long pause"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Gap",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Gap\nDate:    2026-08-05 10:02\nDuration: 01:45\n\nTalk time:\n  Me              0m10s   100%\n  turns               1\n\n============================================================\n\n[Me]\n  00:00  one\n  01:40  two after a long pause"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 5.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "zero length"
+        },
+        {
+          "start": 10.0,
+          "end": 8.0,
+          "speaker": "Me",
+          "text": "inverted"
+        },
+        {
+          "start": 20.0,
+          "end": 25.0,
+          "speaker": "Me",
+          "text": "real"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Bad timings",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Bad timings\nDate:    2026-08-05 10:02\nDuration: 00:25\n\nTalk time:\n  Me              0m05s   100%\n  turns               1\n\n============================================================\n\n[Me]\n  00:05  zero length\n  00:10  inverted\n  00:20  real"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "speaker": "Me",
+          "text": "um let's start"
+        },
+        {
+          "start": 4.5,
+          "end": 10.0,
+          "speaker": "Jane",
+          "text": "the the agenda"
+        },
+        {
+          "start": 10.5,
+          "end": 18.0,
+          "speaker": "Me",
+          "text": "I think I think we ship"
+        },
+        {
+          "start": 20.0,
+          "end": 26.0,
+          "speaker": "John",
+          "text": "sounds good to me"
+        },
+        {
+          "start": 26.5,
+          "end": 30.0,
+          "speaker": "Jane",
+          "text": "I agree"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Mic only",
+      "bookmarks": null,
+      "health": {
+        "recorded": 20.0,
+        "speech": 18.5,
+        "speech_ratio": 0.925,
+        "system_audio": false,
+        "echo": false,
+        "mostly_silent": false
+      },
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Mic only\nDate:    2026-08-05 10:02\nDuration: 00:30\n\nCaptured: microphone only · 0m20s recorded · 0m18s speech (92%)\n  ⚠︎ Other participants were not captured — check Screen Recording permission.\n\nTalk time:\n  Me              0m11s    43%\n  Jane            0m09s    34%\n  John            0m06s    23%\n  turns               5\n\n============================================================\n\n[Me]\n  00:00  let's start\n\n[Jane]\n  00:04  the agenda\n\n[Me]\n  00:10  I think we ship\n\n[John]\n  00:20  sounds good to me\n\n[Jane]\n  00:26  I agree"
+  },
+  {
+    "input": {
+      "segments": [],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Silent",
+      "bookmarks": null,
+      "health": {
+        "recorded": 3600.0,
+        "speech": 0.0,
+        "speech_ratio": 0.0,
+        "system_audio": true,
+        "echo": false,
+        "mostly_silent": true
+      },
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Silent\nDate:    2026-08-05 10:02\nDuration: 00:00\n\nCaptured: mic + system audio · 1h00m recorded · 0m00s speech (0%)\n  ⚠︎ Mostly silence — the meeting may have ended while a tab stayed open.\n\n============================================================\n"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 5.0,
+          "speaker": "Me",
+          "text": "Hello there"
+        },
+        {
+          "start": 5.5,
+          "end": 12.0,
+          "speaker": "Me",
+          "text": "How are you doing?"
+        },
+        {
+          "start": 13.0,
+          "end": 20.0,
+          "speaker": "Jane",
+          "text": "I'm fine thanks"
+        }
+      ],
+      "started_at": "2026-08-05T10:02:56",
+      "meeting": "Echo",
+      "bookmarks": null,
+      "health": {
+        "recorded": 20.0,
+        "speech": 18.5,
+        "speech_ratio": 0.925,
+        "system_audio": true,
+        "echo": true,
+        "mostly_silent": false
+      },
+      "ai_summary": null,
+      "kind": "meeting"
+    },
+    "expected": "Meeting: Echo\nDate:    2026-08-05 10:02\nDuration: 00:20\n\nCaptured: mic + system audio · 0m20s recorded · 0m18s speech (92%)\n  ⚠︎ Mic picked up the call audio — the other side's words may be doubled (headphones avoid this).\n\nTalk time:\n  Me              0m11s    62%\n  Jane            0m07s    38%\n  turns               2\n\n============================================================\n\n[Me]\n  00:00  Hello there\n  00:05  How are you doing?\n\n[Jane]\n  00:13  I'm fine thanks"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 8.0,
+          "speaker": null,
+          "text": "um remember to buy milk"
+        }
+      ],
+      "started_at": "2026-08-05T18:30:00",
+      "meeting": "msg",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "message"
+    },
+    "expected": "Message\nDate:    2026-08-05 18:30\nDuration: 00:08\n\n============================================================\n\num remember to buy milk"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": "first"
+        },
+        {
+          "start": 4.2,
+          "end": 9.0,
+          "text": "second"
+        }
+      ],
+      "started_at": "2026-08-05T18:30:00",
+      "meeting": "brain",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "brain-dump"
+    },
+    "expected": "Brain dump\nDate:    2026-08-05 18:30\nDuration: 00:09\n\n============================================================\n\nfirst second"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": "x"
+        },
+        {
+          "start": 4.5,
+          "end": 5.0,
+          "text": "   "
+        }
+      ],
+      "started_at": "2026-08-05T18:30:00",
+      "meeting": "brain",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "brain-dump"
+    },
+    "expected": "Brain dump\nDate:    2026-08-05 18:30\nDuration: 00:05\n\n============================================================\n\nx"
+  },
+  {
+    "input": {
+      "segments": [],
+      "started_at": "2026-08-05T18:30:00",
+      "meeting": "empty dictation",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "message"
+    },
+    "expected": "Message\nDate:    2026-08-05 18:30\nDuration: 00:00\n\n============================================================\n"
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 4.0,
+          "text": "note"
+        }
+      ],
+      "started_at": "2026-08-05T18:30:00",
+      "meeting": "quick",
+      "bookmarks": null,
+      "health": null,
+      "ai_summary": null,
+      "kind": "quick-note"
+    },
+    "expected": "Quick Note\nDate:    2026-08-05 18:30\nDuration: 00:04\n\n============================================================\n\nnote"
+  }
+]
