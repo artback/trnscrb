@@ -1,0 +1,22 @@
+[
+  {
+    "input": {
+      "enrichment": "ACTION ITEMS:\n- Do something (owner: Me)\n\nRESOLVED:\n1, 3, 5"
+    },
+    "expected": {
+      "indices": [
+        1,
+        3,
+        5
+      ]
+    }
+  },
+  {
+    "input": {
+      "enrichment": "RESOLVED:\nNothing here\n\nACTION ITEMS:\n- Another item"
+    },
+    "expected": {
+      "indices": []
+    }
+  }
+]

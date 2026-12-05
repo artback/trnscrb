@@ -1,0 +1,51 @@
+[
+  {
+    "input": {
+      "text": "test"
+    },
+    "expected": {
+      "item_id": "a94a8fe5cc"
+    }
+  },
+  {
+    "input": {
+      "text": "Submit PR #123 by Friday"
+    },
+    "expected": {
+      "item_id": "4696e0d64c"
+    }
+  },
+  {
+    "input": {
+      "text": "Update GPU-operator config"
+    },
+    "expected": {
+      "item_id": "139e458a53"
+    }
+  },
+  {
+    "input": {
+      "text": ""
+    },
+    "expected": {
+      "item_id": "da39a3ee5e"
+    }
+  },
+  {
+    "input": {
+      "text": "Mixed Case Text!"
+    },
+    "expected": {
+      "item_id": "a435e655bb"
+    }
+  },
+  {
+    "input": {
+      "text": "test"
+    },
+    "expected": {
+      "sha1_full": "a94a8fe5cc",
+      "item_id": "a94a8fe5cc"
+    }
+  }
+]

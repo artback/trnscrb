@@ -1,0 +1,79 @@
+[
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\n---\n\n"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "[Alice] Hello everyone\n\n[Bob] Hi Alice",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\n---\n\n[Alice] Hello everyone\n\n[Bob] Hi Alice"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "[SPEAKER_1] Hello\n[Me] I agree\n[Alice] Let's talk about Hivenet",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\ntopics:\n  - \"[[Hivenet]]\"\n---\n\n[SPEAKER_1] Hello\n[Me] I agree\n[Alice] Let's talk about Hivenet"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "[Dave] The kubernetes cluster is down\n[Emma] Let's look at the gpu-operator",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\ntopics:\n  - \"[[Kubernetes]]\"\n  - \"[[GPU-operator]]\"\n---\n\n[Dave] The kubernetes cluster is down\n[Emma] Let's look at the gpu-operator"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "Just a normal transcript line",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\n---\n\nJust a normal transcript line"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "[SPEAKER_99] boundary\n[Participant 42] boundary",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\n---\n\n[SPEAKER_99] boundary\n[Participant 42] boundary"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Standup",
+      "started_at": "2026-01-15T10:00",
+      "text": "[José] Café résumé ß über",
+      "duration": "30m"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\nduration: \"30m\"\ntags:\n  - meeting\n---\n\n[José] Café résumé ß über"
+    }
+  }
+]

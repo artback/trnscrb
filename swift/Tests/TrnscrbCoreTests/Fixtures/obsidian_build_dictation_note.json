@@ -1,0 +1,32 @@
+[
+  {
+    "input": {
+      "preset": "transcription",
+      "started_at": "2026-01-15T10:00",
+      "text": "Hello world transcript"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\npreset: \"transcription\"\ntags:\n  - dictation\n---\n\nHello world transcript"
+    }
+  },
+  {
+    "input": {
+      "preset": "notes",
+      "started_at": "2026-01-15T10:00",
+      "text": "Quick notes about Hivenet"
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\npreset: \"notes\"\ntags:\n  - dictation\n---\n\nQuick notes about Hivenet"
+    }
+  },
+  {
+    "input": {
+      "preset": "dictation",
+      "started_at": "2026-01-15T10:00",
+      "text": ""
+    },
+    "expected": {
+      "note": "---\ndate: 2026-01-15\ntime: \"10:00\"\npreset: \"dictation\"\ntags:\n  - dictation\n---\n\n"
+    }
+  }
+]

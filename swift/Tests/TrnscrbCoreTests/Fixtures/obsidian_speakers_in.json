@@ -1,0 +1,58 @@
+[
+  {
+    "input": {
+      "text": ""
+    },
+    "expected": {
+      "speakers": []
+    }
+  },
+  {
+    "input": {
+      "text": "[Alice] Hello everyone\n\n[Bob] Hi Alice"
+    },
+    "expected": {
+      "speakers": []
+    }
+  },
+  {
+    "input": {
+      "text": "[SPEAKER_1] Hello\n[Me] I agree\n[Alice] Let's talk about Hivenet"
+    },
+    "expected": {
+      "speakers": []
+    }
+  },
+  {
+    "input": {
+      "text": "[Dave] The kubernetes cluster is down\n[Emma] Let's look at the gpu-operator"
+    },
+    "expected": {
+      "speakers": []
+    }
+  },
+  {
+    "input": {
+      "text": "Just a normal transcript line"
+    },
+    "expected": {
+      "speakers": []
+    }
+  },
+  {
+    "input": {
+      "text": "[SPEAKER_99] boundary\n[Participant 42] boundary"
+    },
+    "expected": {
+      "speakers": []
+    }
+  },
+  {
+    "input": {
+      "text": "[José] Café résumé ß über"
+    },
+    "expected": {
+      "speakers": []
+    }
+  }
+]

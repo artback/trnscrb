@@ -1,0 +1,50 @@
+[
+  {
+    "input": {
+      "meeting_name": "Daily standup"
+    },
+    "expected": {
+      "series": "Daily standup"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Daily standup — 2026-01-15"
+    },
+    "expected": {
+      "series": "Daily standup"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "1:1 weekly review — week 5"
+    },
+    "expected": {
+      "series": "1:1 weekly review"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Billing review (#42)"
+    },
+    "expected": {
+      "series": "Billing review (#42)"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Sprint retro (3)"
+    },
+    "expected": {
+      "series": "Sprint retro"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "All-hands – 2026-06-01"
+    },
+    "expected": {
+      "series": "All-hands"
+    }
+  }
+]

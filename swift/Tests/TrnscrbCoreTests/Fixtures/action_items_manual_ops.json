@@ -1,0 +1,213 @@
+[
+  {
+    "input": {
+      "text": "Update docs",
+      "owner": "Me"
+    },
+    "expected": {
+      "added": {
+        "id": "2ff5b01c80",
+        "text": "Update docs",
+        "owner": "Me",
+        "status": "open",
+        "created": "2026-12-05",
+        "last_seen": "2026-12-05",
+        "meeting_id": "",
+        "meeting_title": "manual",
+        "note": "",
+        "jira": [],
+        "github": [],
+        "done_date": "",
+        "done_reason": ""
+      },
+      "store": {
+        "items": [
+          {
+            "id": "b089bfb6ea",
+            "text": "Submit PR #456 by Friday",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "m-001",
+            "meeting_title": "Daily standup",
+            "note": "2026-01-15 Standup",
+            "jira": [],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          },
+          {
+            "id": "fd2a960db6",
+            "text": "Check COMP-3888 status",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "m-001",
+            "meeting_title": "Daily standup",
+            "note": "2026-01-15 Standup",
+            "jira": [
+              "COMP-3888"
+            ],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          },
+          {
+            "id": "2ff5b01c80",
+            "text": "Update docs",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "",
+            "meeting_title": "manual",
+            "note": "",
+            "jira": [],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          }
+        ]
+      }
+    }
+  },
+  {
+    "input": {
+      "text": "Update docs"
+    },
+    "expected": {
+      "added": null
+    }
+  },
+  {
+    "input": {
+      "item_id": "b089bfb6ea",
+      "jira": "COMP-3888",
+      "github": "https://github.com/hivenet/test/pull/10"
+    },
+    "expected": {
+      "linked": true,
+      "store": {
+        "items": [
+          {
+            "id": "b089bfb6ea",
+            "text": "Submit PR #456 by Friday",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "m-001",
+            "meeting_title": "Daily standup",
+            "note": "2026-01-15 Standup",
+            "jira": [
+              "COMP-3888"
+            ],
+            "github": [
+              "https://github.com/hivenet/test/pull/10"
+            ],
+            "done_date": "",
+            "done_reason": ""
+          },
+          {
+            "id": "fd2a960db6",
+            "text": "Check COMP-3888 status",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "m-001",
+            "meeting_title": "Daily standup",
+            "note": "2026-01-15 Standup",
+            "jira": [
+              "COMP-3888"
+            ],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          },
+          {
+            "id": "2ff5b01c80",
+            "text": "Update docs",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "",
+            "meeting_title": "manual",
+            "note": "",
+            "jira": [],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          }
+        ]
+      }
+    }
+  },
+  {
+    "input": {
+      "item_id": "b089bfb6ea",
+      "reason": "done in meeting"
+    },
+    "expected": {
+      "resolved": true,
+      "store": {
+        "items": [
+          {
+            "id": "b089bfb6ea",
+            "text": "Submit PR #456 by Friday",
+            "owner": "Me",
+            "status": "done",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "m-001",
+            "meeting_title": "Daily standup",
+            "note": "2026-01-15 Standup",
+            "jira": [
+              "COMP-3888"
+            ],
+            "github": [
+              "https://github.com/hivenet/test/pull/10"
+            ],
+            "done_date": "2026-12-05",
+            "done_reason": "done in meeting"
+          },
+          {
+            "id": "fd2a960db6",
+            "text": "Check COMP-3888 status",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "m-001",
+            "meeting_title": "Daily standup",
+            "note": "2026-01-15 Standup",
+            "jira": [
+              "COMP-3888"
+            ],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          },
+          {
+            "id": "2ff5b01c80",
+            "text": "Update docs",
+            "owner": "Me",
+            "status": "open",
+            "created": "2026-12-05",
+            "last_seen": "2026-12-05",
+            "meeting_id": "",
+            "meeting_title": "manual",
+            "note": "",
+            "jira": [],
+            "github": [],
+            "done_date": "",
+            "done_reason": ""
+          }
+        ]
+      }
+    }
+  }
+]
