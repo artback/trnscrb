@@ -122,13 +122,22 @@ def build_note(meeting_name: str, started_at: datetime, text: str, duration: str
     lines.append("tags:")
     lines.append("  - meeting")
     if series and series != meeting_name:
-        lines.append(f"series: {_quote(f'[[{_UNSAFE.sub("-", series)}]]')}")
+        inner_series = _UNSAFE.sub("-", series)
+        lines.append("series: " + _quote("[[" + inner_series + "]]"))
     if people:
         lines.append("attendees:")
-        lines += [f"  - {_quote(f'[[{_UNSAFE.sub("-", p)}]]')}" for p in people]
+        _lines = []
+        for p in people:
+            _inner = _UNSAFE.sub("-", p)
+            _lines.append("  - " + _quote("[[" + _inner + "]]"))
+        lines += _lines
     if topics:
         lines.append("topics:")
-        lines += [f"  - {_quote(f'[[{_UNSAFE.sub("-", t)}]]')}" for t in topics]
+        _lines = []
+        for t in topics:
+            _inner = _UNSAFE.sub("-", t)
+            _lines.append("  - " + _quote("[[" + _inner + "]]"))
+        lines += _lines
     lines.append("---")
     lines.append("")
     return "\n".join(lines) + "\n" + text
