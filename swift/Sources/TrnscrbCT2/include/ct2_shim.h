@@ -3,9 +3,8 @@
  *
  * C facade over the CTranslate2 C++ API (the engine under faster-whisper),
  * so the Swift layer never sees C++. The current build is a stub that
- * reports "not built"; the real implementation links libctranslate2 on
- * macOS (Metal/CPU) and libonnx-free CPU builds elsewhere, and is turned
- * on by the CMake/SPM package configuration in the release build.
+ * reports "not built"; the release build replaces ct2_shim.c with
+ * ct2_shim.cpp linking libctranslate2 (Metal on macOS, CPU elsewhere).
  */
 #ifndef TRNSCRB_CT2_SHIM_H
 #define TRNSCRB_CT2_SHIM_H
@@ -19,31 +18,42 @@ extern "C" {
 
 typedef struct trnscrb_ct2_model trnscrb_ct2_model;
 
-/* Opaque per-model result: one row per hypothesis. */
+/* One Whisper/Parakeet segment with model timestamps. */
+typedef struct trnscrb_ct2_segment {
+    float start; /* seconds */
+    float end;   /* seconds */
+    char* text;  /* NUL-terminated, owned by the result */
+} trnscrb_ct2_segment;
+
+/* Opaque per-call result: one row per segment. */
 typedef struct trnscrb_ct2_result {
-    char* const* texts;     /* null-terminated C strings, owned by the model */
-    float* const* scores;   /* per-token log-probs flattened, or NULL */
-    int* num_scores;
-    int num_hypotheses;
+    trnscrb_ct2_segment* segments; /* num_segments entries, owned */
+    int num_segments;
+    char* language; /* detected ISO-639-1 code, or NULL, owned */
 } trnscrb_ct2_result;
 
 /*
  * Load a CTranslate2 model (Whisper/Parakeet, int8 or float).
- * device: "cpu" | "coreml" | "cuda". Returns a model handle or NULL.
+ * device: "cpu" | "coreml" | "cuda". Returns a model handle or NULL (see
+ * trnscrb_ct2_last_error).
  */
 trnscrb_ct2_model* trnscrb_ct2_load(const char* model_path, const char* device);
 
 /*
  * Transcribe one audio file. sample_rate must match the model's expected
  * rate (16000 for Whisper/Parakeet). beam_size 1 = greedy.
- * The caller frees the result with trnscrb_ct2_result_free.
+ * language NULL = auto-detect; initial_prompt NULL = none — Whisper hotword
+ * biasing rides on the initial prompt, the same lever faster-whisper uses.
+ * On success fills *out (the caller frees it with trnscrb_ct2_result_free)
+ * and returns 0; on failure returns -1 and leaves *out zeroed.
  */
 int trnscrb_ct2_transcribe(
     trnscrb_ct2_model* model,
     const char* wav_path,
     int sample_rate,
     int beam_size,
-    const char* language,        /* NULL = auto-detect */
+    const char* language,
+    const char* initial_prompt,
     trnscrb_ct2_result* out);
 
 /* Free strings held by a result (the result struct itself is caller-owned). */
