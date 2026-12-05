@@ -7,7 +7,7 @@ import XCTest
 /// with the Python app for these functions.
 
 /// Helper: parse YYYY-MM-DD or YYYY-MM-DDTHH:MM into a Date.
-private func parseDate(_ s: String) -> Date {
+private func parseStartedAt(_ s: String) -> Date {
     // Try full ISO first
     if let d = ISO8601LocalFormatter.date(from: s) { return d }
     // Try date-only
@@ -53,7 +53,7 @@ final class ObsidianFixtureTests: XCTestCase {
 
     func testNoteName() throws {
         for (i, c) in try Self.fixture([NoteNameCase].self, named: "obsidian_note_name").enumerated() {
-            let dt = parseDate(c.input.started_at)
+            let dt = parseStartedAt(c.input.started_at)
             let got = Obsidian.noteName(meetingName: c.input.meeting_name, startedAt: dt)
             XCTAssertEqual(got, c.expected.note_name, "note_name case \(i)")
         }
@@ -78,7 +78,7 @@ final class ObsidianFixtureTests: XCTestCase {
     func testBuildNote() throws {
         let glossary = ["Hivenet", "Kubernetes", "GPU-operator", "FluxCD", "LLM"]
         for (i, c) in try Self.fixture([BuildNoteCase].self, named: "obsidian_build_note").enumerated() {
-            let dt = parseDate(c.input.started_at)
+            let dt = parseStartedAt(c.input.started_at)
             let got = Obsidian.buildNote(
                 meetingName: c.input.meeting_name,
                 startedAt: dt,
@@ -106,7 +106,7 @@ final class ObsidianFixtureTests: XCTestCase {
 
     func testBuildDictationNote() throws {
         for (i, c) in try Self.fixture([DictationCase].self, named: "obsidian_build_dictation_note").enumerated() {
-            let dt = parseDate(c.input.started_at)
+            let dt = parseStartedAt(c.input.started_at)
             let got = Obsidian.buildDictationNote(
                 preset: c.input.preset,
                 startedAt: dt,
