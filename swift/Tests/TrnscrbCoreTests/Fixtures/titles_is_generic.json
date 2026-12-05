@@ -1,0 +1,210 @@
+[
+  {
+    "input": "microsoft teams",
+    "expected": true
+  },
+  {
+    "input": "MICROSOFT TEAMS",
+    "expected": true
+  },
+  {
+    "input": "Microsoft teams",
+    "expected": true
+  },
+  {
+    "input": "",
+    "expected": true
+  },
+  {
+    "input": "",
+    "expected": true
+  },
+  {
+    "input": "",
+    "expected": true
+  },
+  {
+    "input": "facetime",
+    "expected": true
+  },
+  {
+    "input": "FACETIME",
+    "expected": true
+  },
+  {
+    "input": "Facetime",
+    "expected": true
+  },
+  {
+    "input": "around",
+    "expected": true
+  },
+  {
+    "input": "AROUND",
+    "expected": true
+  },
+  {
+    "input": "Around",
+    "expected": true
+  },
+  {
+    "input": "discord",
+    "expected": true
+  },
+  {
+    "input": "DISCORD",
+    "expected": true
+  },
+  {
+    "input": "Discord",
+    "expected": true
+  },
+  {
+    "input": "google meet",
+    "expected": true
+  },
+  {
+    "input": "GOOGLE MEET",
+    "expected": true
+  },
+  {
+    "input": "Google meet",
+    "expected": true
+  },
+  {
+    "input": "loom",
+    "expected": true
+  },
+  {
+    "input": "LOOM",
+    "expected": true
+  },
+  {
+    "input": "Loom",
+    "expected": true
+  },
+  {
+    "input": "teams",
+    "expected": true
+  },
+  {
+    "input": "TEAMS",
+    "expected": true
+  },
+  {
+    "input": "Teams",
+    "expected": true
+  },
+  {
+    "input": "tuple",
+    "expected": true
+  },
+  {
+    "input": "TUPLE",
+    "expected": true
+  },
+  {
+    "input": "Tuple",
+    "expected": true
+  },
+  {
+    "input": "zoom",
+    "expected": true
+  },
+  {
+    "input": "ZOOM",
+    "expected": true
+  },
+  {
+    "input": "Zoom",
+    "expected": true
+  },
+  {
+    "input": "slack huddle",
+    "expected": true
+  },
+  {
+    "input": "SLACK HUDDLE",
+    "expected": true
+  },
+  {
+    "input": "Slack huddle",
+    "expected": true
+  },
+  {
+    "input": "webex",
+    "expected": true
+  },
+  {
+    "input": "WEBEX",
+    "expected": true
+  },
+  {
+    "input": "Webex",
+    "expected": true
+  },
+  {
+    "input": "meeting",
+    "expected": true
+  },
+  {
+    "input": "MEETING",
+    "expected": true
+  },
+  {
+    "input": "Meeting",
+    "expected": true
+  },
+  {
+    "input": "Google Meet 2",
+    "expected": false
+  },
+  {
+    "input": "meeting-0905",
+    "expected": true
+  },
+  {
+    "input": "Meeting-1549",
+    "expected": true
+  },
+  {
+    "input": "GoogleMeet",
+    "expected": false
+  },
+  {
+    "input": "Zoom Meeting",
+    "expected": false
+  },
+  {
+    "input": "Microsoft Teams Meeting",
+    "expected": false
+  },
+  {
+    "input": "Google  Meet",
+    "expected": false
+  },
+  {
+    "input": "  teams  ",
+    "expected": true
+  },
+  {
+    "input": "",
+    "expected": true
+  },
+  {
+    "input": "meeting",
+    "expected": true
+  },
+  {
+    "input": "meeting-0",
+    "expected": true
+  },
+  {
+    "input": "meeting-123456",
+    "expected": true
+  },
+  {
+    "input": null,
+    "expected": true
+  }
+]

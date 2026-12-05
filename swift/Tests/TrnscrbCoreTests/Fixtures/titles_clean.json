@@ -1,0 +1,58 @@
+[
+  {
+    "input": "Q3 Planning",
+    "expected": "Q3 Planning"
+  },
+  {
+    "input": "Team meeting.",
+    "expected": "Team meeting"
+  },
+  {
+    "input": "Team meeting...",
+    "expected": "Team meeting"
+  },
+  {
+    "input": "  Weekly Sync  ",
+    "expected": "Weekly Sync"
+  },
+  {
+    "input": "Team   Sync",
+    "expected": "Team Sync"
+  },
+  {
+    "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "expected": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  {
+    "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.",
+    "expected": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  {
+    "input": "\"Kubernetes Migration\"",
+    "expected": "Kubernetes Migration"
+  },
+  {
+    "input": "It's a Test",
+    "expected": "It's a Test"
+  },
+  {
+    "input": "",
+    "expected": ""
+  },
+  {
+    "input": "   ",
+    "expected": ""
+  },
+  {
+    "input": ".",
+    "expected": ""
+  },
+  {
+    "input": "Café ☕ Planning",
+    "expected": "Café ☕ Planning"
+  },
+  {
+    "input": "Q3 — Planning & Pipeline Migration Update.",
+    "expected": "Q3 — Planning & Pipeline Migration Update"
+  }
+]

@@ -1,0 +1,46 @@
+[
+  {
+    "input": "TITLE: Q3 Planning Session\nSome other text",
+    "expected": "Q3 Planning Session"
+  },
+  {
+    "input": "TITLE:  Weekly Sync  ",
+    "expected": "Weekly Sync"
+  },
+  {
+    "input": "TITLE: Team Standup",
+    "expected": "Team Standup"
+  },
+  {
+    "input": "TITLE:\nCatch-up on billing pipeline",
+    "expected": "Catch-up on billing pipeline"
+  },
+  {
+    "input": "TITLE:\n\nOther stuff",
+    "expected": "Other stuff"
+  },
+  {
+    "input": "Just some notes without a title",
+    "expected": null
+  },
+  {
+    "input": "",
+    "expected": null
+  },
+  {
+    "input": null,
+    "expected": null
+  },
+  {
+    "input": "# TITLE: Project Alpha Review",
+    "expected": null
+  },
+  {
+    "input": "TITLE: \"Kubernetes Migration\"",
+    "expected": "Kubernetes Migration"
+  },
+  {
+    "input": "TITLE: Q3 Planning Session.",
+    "expected": "Q3 Planning Session"
+  }
+]

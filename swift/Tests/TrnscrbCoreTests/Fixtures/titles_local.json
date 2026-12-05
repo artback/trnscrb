@@ -1,0 +1,142 @@
+[
+  {
+    "input": [
+      {
+        "text": "let's discuss the billing pipeline"
+      },
+      {
+        "text": "the billing is delayed again"
+      },
+      {
+        "text": "we need a billing solution"
+      },
+      {
+        "text": "anything else?"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "input": [
+      {
+        "text": "billing pipeline billing pipeline"
+      },
+      {
+        "text": "pipeline billing pipeline billing"
+      }
+    ],
+    "expected": "Billing Pipeline"
+  },
+  {
+    "input": [
+      {
+        "text": "the kubernetes operator upgrade"
+      },
+      {
+        "text": "the operator needs a kubernetes patch"
+      }
+    ],
+    "expected": "Kubernetes Operator"
+  },
+  {
+    "input": [
+      {
+        "text": "a quick discussion on billing"
+      },
+      {
+        "text": "and also pipeline stuff"
+      },
+      {
+        "text": "plus kubernetes deployment"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "input": [],
+    "expected": null
+  },
+  {
+    "input": [
+      {
+        "text": "the is a quick and easy way"
+      },
+      {
+        "text": "we are going to get it done"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "input": [
+      {
+        "text": "die Größe des Projekts ist wichtig"
+      },
+      {
+        "text": "wir brauchen mehr Größe für die Planung"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "input": [
+      {
+        "text": "123 456 789"
+      },
+      {
+        "text": "!!! ??? ..."
+      }
+    ],
+    "expected": null
+  },
+  {
+    "input": [
+      {
+        "text": "billing pipeline kubernetes"
+      },
+      {
+        "text": "billing pipeline kubernetes"
+      },
+      {
+        "text": "billing pipeline kubernetes"
+      }
+    ],
+    "expected": "Billing Pipeline Kubernetes"
+  },
+  {
+    "input": [
+      {
+        "text": "billing pipeline kubernetes operator"
+      },
+      {
+        "text": "billing pipeline kubernetes operator"
+      },
+      {
+        "text": "billing pipeline kubernetes operator"
+      }
+    ],
+    "expected": "Billing Pipeline Kubernetes"
+  },
+  {
+    "input": [
+      {
+        "text": "it's about the discussion of the pipeline"
+      },
+      {
+        "text": "the discussion needs a pipeline update"
+      }
+    ],
+    "expected": "Discussion Pipeline"
+  },
+  {
+    "input": [
+      {
+        "text": " "
+      },
+      {
+        "text": ""
+      }
+    ],
+    "expected": null
+  }
+]
