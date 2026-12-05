@@ -27,6 +27,11 @@ int trnscrb_orx_output_dim(const trnscrb_orx_session* session) {
     return 0;
 }
 
+int trnscrb_orx_num_outputs(const trnscrb_orx_session* session) {
+    (void)session;
+    return 0;
+}
+
 int trnscrb_orx_embed(
     const trnscrb_orx_session* session,
     const int64_t* input_ids,
@@ -43,6 +48,27 @@ int trnscrb_orx_embed(
     (void)out;
     last_error = "onnxruntime backend not built in this configuration";
     return -1;
+}
+
+int trnscrb_orx_run(
+    const trnscrb_orx_session* session,
+    const trnscrb_orx_tensor* inputs,
+    int n_inputs,
+    trnscrb_orx_output* outputs,
+    int* n_outputs)
+{
+    (void)session;
+    (void)inputs;
+    (void)n_inputs;
+    (void)outputs;
+    (void)n_outputs;
+    last_error = "onnxruntime backend not built in this configuration";
+    return -1;
+}
+
+void trnscrb_orx_outputs_free(trnscrb_orx_output* outputs, int n) {
+    (void)outputs;
+    (void)n;
 }
 
 void trnscrb_orx_unload(const trnscrb_orx_session* session) {

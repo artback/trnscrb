@@ -35,8 +35,21 @@ final class TranscriberTests: XCTestCase {
 
     func testONNXStubLoadReportsNotBuilt() {
         do {
-            _ = try ONNXEmbedder(modelPath: "/nonexistent/model.onnx")
+            _ = try ONNXSession(modelPath: "/nonexistent/model.onnx")
             XCTFail("expected the stub load to throw")
+        } catch TranscriberError.unavailable(let msg) {
+            XCTAssertTrue(msg.contains("not built"), "unexpected message: \(msg)")
+        } catch {
+            XCTFail("unexpected error type: \(error)")
+        }
+    }
+
+    func testNoopDiarizerUnavailable() {
+        let d = NoopDiarizer()
+        XCTAssertFalse(d.isAvailable)
+        do {
+            _ = try d.diarize(wavPath: "/tmp/x.wav")
+            XCTFail("expected the noop diarizer to throw")
         } catch TranscriberError.unavailable(let msg) {
             XCTAssertTrue(msg.contains("not built"), "unexpected message: \(msg)")
         } catch {
