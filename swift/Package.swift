@@ -9,8 +9,13 @@ let package = Package(
         .executable(name: "trnscrb", targets: ["TrnscrbApp"]),
     ],
     targets: [
-        .target(name: "TrnscrbCore", path: "Sources/TrnscrbCore"),
+        .target(
+            name: "TrnscrbCore",
+            dependencies: ["TrnscrbCT2", "TrnscrbONNX"],
+            path: "Sources/TrnscrbCore"
+        ),
         .target(name: "TrnscrbCT2", path: "Sources/TrnscrbCT2"),
+        .target(name: "TrnscrbONNX", path: "Sources/TrnscrbONNX"),
         .executableTarget(
             name: "TrnscrbApp",
             dependencies: ["TrnscrbCore", "TrnscrbCT2"],
