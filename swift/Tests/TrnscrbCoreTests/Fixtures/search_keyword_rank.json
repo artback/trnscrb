@@ -1,0 +1,199 @@
+[
+  {
+    "input": {
+      "query": "billing",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": [
+      {
+        "name": "2024-04-01_10-00-00_design_review.txt",
+        "text": "  00:00  Let me walk through the new onboarding wireframes\n  02:00  The billing section needs the new color scheme\n",
+        "line_start": 8,
+        "line_end": 10,
+        "timestamp": "00:00",
+        "when": "2024-04-01"
+      },
+      {
+        "name": "2024-04-01_10-00-00_design_review.txt",
+        "text": "[Sarah]\n  00:04:00  The billing looks good, but the onboarding flow has a bug\n  00:06:00  Alice said onboarding needs a review",
+        "line_start": 11,
+        "line_end": 13,
+        "timestamp": "00:04",
+        "when": "2024-04-01"
+      },
+      {
+        "name": "2024-03-15_14-30-00_sprint_planning.txt",
+        "text": "  00:00  Welcome everyone to the sprint planning meeting\n  02:00  First item is billing — we need to fix the credit\n  04:00  The onboarding flow was mentioned as a blocker\n  06:00  Let's discuss the billing integration with the new provider\n  08:00  Onboarding needs a review from the design team",
+        "line_start": 8,
+        "line_end": 12,
+        "timestamp": "00:00",
+        "when": "2024-03-15"
+      },
+      {
+        "name": "2024-05-20_16-00-00_quick_sync.txt",
+        "text": "[Charlie]\n  00:00  Just a quick sync about the billing system\n  02:00  The credit system needs updating",
+        "line_start": 7,
+        "line_end": 9,
+        "timestamp": "00:00",
+        "when": "2024-05-20"
+      },
+      {
+        "name": "2024-06-10_09-00-00_arch_review.txt",
+        "text": "  00:00  Let's review the cloud architecture proposal\n  02:00  The billing microservice needs scaling\n  04:00  Onboarding should use the same auth flow\n  06:00  Kubernetes upgrades are blocking the billing deployment\n  08:00  The POC team needs more GPUs",
+        "line_start": 8,
+        "line_end": 12,
+        "timestamp": "00:00",
+        "when": "2024-06-10"
+      },
+      {
+        "name": "2024-07-01_11-00-00_intl_call.txt",
+        "text": "[Müller]\n  00:00  We need to handle ß and é in the billing system\n  02:00  The onboarding flow should support multilingual users",
+        "line_start": 7,
+        "line_end": 9,
+        "timestamp": "00:00",
+        "when": "2024-07-01"
+      }
+    ]
+  },
+  {
+    "input": {
+      "query": "billing integration",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": [
+      {
+        "name": "2024-03-15_14-30-00_sprint_planning.txt",
+        "text": "  04:00  The onboarding flow was mentioned as a blocker\n  06:00  Let's discuss the billing integration with the new provider\n  08:00  Onboarding needs a review from the design team",
+        "line_start": 10,
+        "line_end": 12,
+        "timestamp": "04:00",
+        "when": "2024-03-15"
+      }
+    ]
+  },
+  {
+    "input": {
+      "query": "onboarding",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": [
+      {
+        "name": "2024-04-01_10-00-00_design_review.txt",
+        "text": "[Sarah]\n  00:04:00  The billing looks good, but the onboarding flow has a bug\n  00:06:00  Alice said onboarding needs a review\n  00:08:00  Let's schedule a follow-up",
+        "line_start": 11,
+        "line_end": 14,
+        "timestamp": "00:04",
+        "when": "2024-04-01"
+      },
+      {
+        "name": "2024-04-01_10-00-00_design_review.txt",
+        "text": "[Bob]\n  00:00  Let me walk through the new onboarding wireframes\n  02:00  The billing section needs the new color scheme",
+        "line_start": 7,
+        "line_end": 9,
+        "timestamp": "00:00",
+        "when": "2024-04-01"
+      },
+      {
+        "name": "2024-03-15_14-30-00_sprint_planning.txt",
+        "text": "  02:00  First item is billing — we need to fix the credit\n  04:00  The onboarding flow was mentioned as a blocker\n  06:00  Let's discuss the billing integration with the new provider\n  08:00  Onboarding needs a review from the design team\n  10:00  The cloud POC is still in progress",
+        "line_start": 9,
+        "line_end": 13,
+        "timestamp": "02:00",
+        "when": "2024-03-15"
+      },
+      {
+        "name": "2024-05-20_16-00-00_quick_sync.txt",
+        "text": "  02:00  The credit system needs updating\n  04:00  Onboarding metrics look good this week",
+        "line_start": 9,
+        "line_end": 10,
+        "timestamp": "02:00",
+        "when": "2024-05-20"
+      },
+      {
+        "name": "2024-06-10_09-00-00_arch_review.txt",
+        "text": "  02:00  The billing microservice needs scaling\n  04:00  Onboarding should use the same auth flow\n  06:00  Kubernetes upgrades are blocking the billing deployment",
+        "line_start": 9,
+        "line_end": 11,
+        "timestamp": "02:00",
+        "when": "2024-06-10"
+      },
+      {
+        "name": "2024-07-01_11-00-00_intl_call.txt",
+        "text": "  00:00  We need to handle ß and é in the billing system\n  02:00  The onboarding flow should support multilingual users\n  04:00  Please café the notes",
+        "line_start": 8,
+        "line_end": 10,
+        "timestamp": "00:00",
+        "when": "2024-07-01"
+      }
+    ]
+  },
+  {
+    "input": {
+      "query": "cloud",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": [
+      {
+        "name": "2024-03-15_14-30-00_sprint_planning.txt",
+        "text": "  08:00  Onboarding needs a review from the design team\n  10:00  The cloud POC is still in progress\n  12:00  Can someone look at the kubernetes upgrades?",
+        "line_start": 12,
+        "line_end": 14,
+        "timestamp": "08:00",
+        "when": "2024-03-15"
+      },
+      {
+        "name": "2024-06-10_09-00-00_arch_review.txt",
+        "text": "[Alice]\n  00:00  Let's review the cloud architecture proposal\n  02:00  The billing microservice needs scaling",
+        "line_start": 7,
+        "line_end": 9,
+        "timestamp": "00:00",
+        "when": "2024-06-10"
+      }
+    ]
+  },
+  {
+    "input": {
+      "query": "kubernetes",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": [
+      {
+        "name": "2024-03-15_14-30-00_sprint_planning.txt",
+        "text": "  10:00  The cloud POC is still in progress\n  12:00  Can someone look at the kubernetes upgrades?",
+        "line_start": 13,
+        "line_end": 14,
+        "timestamp": "10:00",
+        "when": "2024-03-15"
+      },
+      {
+        "name": "2024-06-10_09-00-00_arch_review.txt",
+        "text": "  04:00  Onboarding should use the same auth flow\n  06:00  Kubernetes upgrades are blocking the billing deployment\n  08:00  The POC team needs more GPUs",
+        "line_start": 10,
+        "line_end": 12,
+        "timestamp": "04:00",
+        "when": "2024-06-10"
+      }
+    ]
+  },
+  {
+    "input": {
+      "query": "",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": []
+  },
+  {
+    "input": {
+      "query": "zzznonexistent",
+      "file_count": 5,
+      "context": 1
+    },
+    "results": []
+  }
+]

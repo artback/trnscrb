@@ -1,0 +1,41 @@
+[
+  {
+    "input": {
+      "line_count": 9
+    },
+    "speakers": [
+      "Alice",
+      "Alice",
+      "Alice",
+      "Bob",
+      "Bob",
+      "Bob",
+      "Alice",
+      "Alice",
+      "Alice"
+    ]
+  },
+  {
+    "input": {
+      "hit_line_start": 6,
+      "hit_line_end": 7,
+      "want": "bob"
+    },
+    "expected": false
+  },
+  {
+    "input": {
+      "hit_line_start": 9,
+      "hit_line_end": 10,
+      "want": "bob"
+    },
+    "expected": false
+  },
+  {
+    "input": {
+      "hit_line_start": 0,
+      "want": "bob"
+    },
+    "expected": false
+  }
+]

@@ -1,0 +1,80 @@
+[
+  {
+    "input": {
+      "value": "2024-03-15"
+    },
+    "expected": "2024-03-15"
+  },
+  {
+    "input": {
+      "value": "1999-12-31"
+    },
+    "expected": "1999-12-31"
+  },
+  {
+    "input": {
+      "value": "2000-01-01"
+    },
+    "expected": "2000-01-01"
+  },
+  {
+    "input": {
+      "value": "not-a-date"
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "value": "2024-13-01"
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "value": "2024-04-32"
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "value": "2024/03/15"
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "value": ""
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "lines": [
+        "Date: 2024-05-20",
+        "other header line",
+        "Meeting: Test"
+      ],
+      "stem": "2024-03-15_fake"
+    },
+    "expected": "2024-05-20"
+  },
+  {
+    "input": {
+      "lines": [
+        "Meeting: Test",
+        "Duration: 00:30"
+      ],
+      "stem": "2024-07-01_meeting"
+    },
+    "expected": "2024-07-01"
+  },
+  {
+    "input": {
+      "lines": [
+        "Meeting: Test"
+      ],
+      "stem": "no_date_here"
+    },
+    "expected": ""
+  }
+]
