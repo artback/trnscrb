@@ -1,0 +1,23 @@
+{
+  "raw_ours": [
+    {
+      "speaker": "Unknown",
+      "text": "the meeting is about the project timeline and budget planning"
+    }
+  ],
+  "raw_theirs": [
+    {
+      "speaker": "Jonathan Artback",
+      "text": "we discussed the timeline"
+    },
+    {
+      "speaker": "Anna Schmidt",
+      "text": "and the budget"
+    },
+    {
+      "speaker": "Maria Chen",
+      "text": "the timeline is tight"
+    }
+  ],
+  "mapping": {}
+}

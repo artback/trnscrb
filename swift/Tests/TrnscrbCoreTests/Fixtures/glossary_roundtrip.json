@@ -1,0 +1,65 @@
+{
+  "input": [
+    {
+      "term": "Hivenet",
+      "aliases": [
+        "high vnet",
+        "hive net"
+      ]
+    },
+    {
+      "term": "Kubernetes",
+      "aliases": [
+        "kubernets",
+        "kubernetes"
+      ]
+    },
+    {
+      "term": "Docker",
+      "aliases": []
+    },
+    {
+      "term": "Müller",
+      "aliases": [
+        "mueller"
+      ]
+    },
+    {
+      "term": "日本語",
+      "aliases": [
+        "nihongo"
+      ]
+    }
+  ],
+  "loaded": [
+    {
+      "term": "Hivenet",
+      "aliases": [
+        "high vnet",
+        "hive net"
+      ]
+    },
+    {
+      "term": "Kubernetes",
+      "aliases": [
+        "kubernets"
+      ]
+    },
+    {
+      "term": "Docker",
+      "aliases": []
+    },
+    {
+      "term": "Müller",
+      "aliases": [
+        "mueller"
+      ]
+    },
+    {
+      "term": "日本語",
+      "aliases": [
+        "nihongo"
+      ]
+    }
+  ]
+}

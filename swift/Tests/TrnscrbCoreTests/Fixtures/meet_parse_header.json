@@ -1,0 +1,18 @@
+{
+  "raw": "Meeting Title: Project Alpha Kickoff\ndate: 2026-01-15\nattendees: Anna Schmidt\n\nJonathan Artback: welcome everyone\nAnna Schmidt: let's go through the agenda\n",
+  "turns": [
+    {
+      "speaker": "Meeting Title",
+      "text": "Project Alpha Kickoff"
+    },
+    {
+      "speaker": "Jonathan Artback",
+      "text": "welcome everyone"
+    },
+    {
+      "speaker": "Anna Schmidt",
+      "text": "let's go through the agenda"
+    }
+  ],
+  "count": 3
+}

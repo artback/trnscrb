@@ -1,0 +1,15 @@
+{
+  "raw_ours": [
+    {
+      "speaker": "Unknown",
+      "text": "poly cloud is the wrong term"
+    }
+  ],
+  "raw_theirs": [
+    {
+      "speaker": "Jonathan",
+      "text": "policloud is the correct term"
+    }
+  ],
+  "candidates": []
+}

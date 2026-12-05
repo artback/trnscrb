@@ -1,0 +1,28 @@
+{
+  "raw_ours": [
+    {
+      "speaker": "Unknown",
+      "text": "policloud is the platform"
+    },
+    {
+      "speaker": "Unknown",
+      "text": "check the policloud dashboard"
+    }
+  ],
+  "raw_theirs": [
+    {
+      "speaker": "Jonathan",
+      "text": "poly cloud is the platform"
+    },
+    {
+      "speaker": "Jonathan",
+      "text": "check the poly cloud dashboard"
+    }
+  ],
+  "candidates": [
+    [
+      "policloud",
+      "poly cloud"
+    ]
+  ]
+}
