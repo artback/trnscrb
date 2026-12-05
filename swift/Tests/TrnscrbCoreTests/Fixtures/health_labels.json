@@ -1,0 +1,6 @@
+{
+  "diarization": "Speaker labels",
+  "voice_enrolment": "Voice identities",
+  "transcription": "Transcription",
+  "app_start": "App startup"
+}

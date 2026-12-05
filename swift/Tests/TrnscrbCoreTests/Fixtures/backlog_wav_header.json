@@ -1,0 +1,72 @@
+[
+  {
+    "data_size": 0,
+    "total_file_size": 44,
+    "header_hex": "524946462400000057415645666d74201000000001000100803e0000007d0000020010006461746100000000",
+    "header_size": 44,
+    "riff_size": 36,
+    "fmt_chunk_size": 16,
+    "audio_format": 1,
+    "channels": 1,
+    "sample_rate": 16000,
+    "byte_rate": 32000,
+    "block_align": 2,
+    "bits_per_sample": 16
+  },
+  {
+    "data_size": 44,
+    "total_file_size": 88,
+    "header_hex": "524946465000000057415645666d74201000000001000100803e0000007d000002001000646174612c000000",
+    "header_size": 44,
+    "riff_size": 80,
+    "fmt_chunk_size": 16,
+    "audio_format": 1,
+    "channels": 1,
+    "sample_rate": 16000,
+    "byte_rate": 32000,
+    "block_align": 2,
+    "bits_per_sample": 16
+  },
+  {
+    "data_size": 100,
+    "total_file_size": 144,
+    "header_hex": "524946468800000057415645666d74201000000001000100803e0000007d0000020010006461746164000000",
+    "header_size": 44,
+    "riff_size": 136,
+    "fmt_chunk_size": 16,
+    "audio_format": 1,
+    "channels": 1,
+    "sample_rate": 16000,
+    "byte_rate": 32000,
+    "block_align": 2,
+    "bits_per_sample": 16
+  },
+  {
+    "data_size": 16000,
+    "total_file_size": 16044,
+    "header_hex": "52494646a43e000057415645666d74201000000001000100803e0000007d00000200100064617461803e0000",
+    "header_size": 44,
+    "riff_size": 16036,
+    "fmt_chunk_size": 16,
+    "audio_format": 1,
+    "channels": 1,
+    "sample_rate": 16000,
+    "byte_rate": 32000,
+    "block_align": 2,
+    "bits_per_sample": 16
+  },
+  {
+    "data_size": 160000,
+    "total_file_size": 160044,
+    "header_hex": "524946462471020057415645666d74201000000001000100803e0000007d0000020010006461746100710200",
+    "header_size": 44,
+    "riff_size": 160036,
+    "fmt_chunk_size": 16,
+    "audio_format": 1,
+    "channels": 1,
+    "sample_rate": 16000,
+    "byte_rate": 32000,
+    "block_align": 2,
+    "bits_per_sample": 16
+  }
+]

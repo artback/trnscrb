@@ -1,0 +1,41 @@
+[
+  {
+    "id": "parakeet-tdt-0.6b-v3",
+    "found": true,
+    "entry": {
+      "id": "parakeet-tdt-0.6b-v3",
+      "backend": "parakeet",
+      "source": "mlx-community/parakeet-tdt-0.6b-v3",
+      "approx_size_gb": 2.5,
+      "sha256": null,
+      "requirements": {
+        "apple_silicon": true,
+        "min_ram_gb": 8
+      },
+      "quality": 10,
+      "notes": "best for English meetings; word timings feed the speaker labelling"
+    }
+  },
+  {
+    "id": "whisper-tiny",
+    "found": true,
+    "entry": {
+      "id": "whisper-tiny",
+      "backend": "whisper",
+      "model_size": "tiny",
+      "source": "Systran/faster-whisper-tiny",
+      "approx_size_gb": 0.08,
+      "sha256": null,
+      "requirements": {
+        "min_ram_gb": 4
+      },
+      "quality": 4,
+      "notes": "smallest Whisper; last resort on constrained machines"
+    }
+  },
+  {
+    "id": "nonexistent-model",
+    "found": false,
+    "entry": null
+  }
+]

@@ -1,0 +1,68 @@
+[
+  {
+    "input": {
+      "failures": 0
+    },
+    "should_notify": false
+  },
+  {
+    "input": {
+      "failures": 1
+    },
+    "should_notify": true
+  },
+  {
+    "input": {
+      "failures": 2
+    },
+    "should_notify": false
+  },
+  {
+    "input": {
+      "failures": 3
+    },
+    "should_notify": false
+  },
+  {
+    "input": {
+      "failures": 4
+    },
+    "should_notify": false
+  },
+  {
+    "input": {
+      "failures": 5
+    },
+    "should_notify": true
+  },
+  {
+    "input": {
+      "failures": 6
+    },
+    "should_notify": false
+  },
+  {
+    "input": {
+      "failures": 9
+    },
+    "should_notify": false
+  },
+  {
+    "input": {
+      "failures": 10
+    },
+    "should_notify": true
+  },
+  {
+    "input": {
+      "failures": 15
+    },
+    "should_notify": true
+  },
+  {
+    "input": {
+      "failures": 100
+    },
+    "should_notify": true
+  }
+]
