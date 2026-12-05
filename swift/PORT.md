@@ -18,7 +18,12 @@ left, and how the cutover happens.
 | CPython `difflib` | `Difflib.swift` | Done. `SequenceMatcher` with the autojunk popular-element heuristic (200+/`count/100+1`), `get_opcodes`, `ratio`/`quick_ratio`/`real_quick_ratio`, `get_close_matches` with the `heapq.nlargest` tie-breaks (n=1 `max()` vs heap path) — pinned by 48 fixture cases generated from CPython. |
 | `titles.py` | `Titles.swift` | Done. `is_generic` (set + `^meeting-\d+$`), `from_enrichment` (TITLE extraction), `local` (keyword heuristic, `Counter.most_common` first-insertion tie-break ported), `_clean`. 36 fixture cases. |
 | `search.py` (keyword side) | `Search.swift` | Done. `keyword_rank` (provenance, clustering, context), `rrf` (k=60), `fuse` ("both" merge), `hybrid` scoping (since/until/speaker/path), `chunks`/`chunksWithLines` passage re-derivation, header/filename date parsing. Vector side is the `VectorIndex` protocol — `NoopVectorIndex` reproduces the Python no-backend degradation (`vector_available: false`); the ONNX backend plugs in through the same seam. 18 fixture cases over a synthetic notes dir. |
-| ASR/ONNX FFI | `Transcriber.swift` | Interface layer done. `TranscriberBackend` protocol, `CT2Transcriber` (C facade: timestamped segments + detected language + initial-prompt hotword biasing), `ONNXEmbedder`, `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
+| `obsidian.py` | `Obsidian.swift` | Done. Vault resolution (injectable config path), note-name sanitization, `build_note`/`build_dictation_note` byte-exact (frontmatter, backlinks, Dataview), atomic write/read, no-op without a vault. |
+| `action_items.py` | `ActionItems.swift` | Done. JSON store (byte layout pinned), JIRA/GitHub extraction, owner semantics, parse/record/resolve/link/sync/render. `_item_id` digest via `SHA1.swift` (pure-Swift sha1, no CryptoKit on Linux — the Python source uses sha1). |
+| `attribution.py` | `Attribution.swift` | Done. `_speech_floor`, `self_speaker`, `recent_speech_ratio`, `name_from_calendar`, `name_voice_from_calendar`, `_looks_like_self`, `label_segments` over a `SpeechTimeline` data seam (the Python `timeline` object's surface, so the math stays pure). `live_speech_ratio`'s recorder state arrives as a small struct at the app layer. |
+| `echo.py` | `Echo.swift` | Done. `_rms` (shared with attribution), `EchoScorer` state machine incl. `_best_ncc`, `confident` hysteresis. `_rms([]) -> nan` matches Python's `sqrt(mean([]))`. |
+| ASR/ONNX FFI | `Transcriber.swift` | Interface layer done. `TranscriberBackend` protocol, `CT2Transcriber` (C facade: timestamped segments + detected language + initial-prompt hotword biasing), `ONNXSession` (tokenized `embed` path + generic named-tensor `run` for the diarization models), `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
+| `diarizer.py` (seam) | `Diarizer.swift` | Protocol done. `DiarizationSegment`, `DiarizerBackend`, `NoopDiarizer` (degrades like the Python app without pyannote). The ONNX implementation (pyannote segmentation + embedding exports through `ONNXSession`'s generic run, CPU clustering in Swift) lands with the export batch. |
 
 Correctness is pinned by golden fixtures: `Scripts/gen_fixtures.py` runs the
 real Python functions over a curated corpus (filler/stutter edge cases,
@@ -33,25 +38,28 @@ ties, retention cases) and the Swift tests assert byte equality.
   Stub reports "not built"; `ct2_shim_real.cpp` (links libctranslate2)
   lands with the release build.
 - `TrnscrbONNX` — C facade (`include/onnx_shim.h`, `onnx_shim.c`) for the
-  ONNX Runtime embedding backend: tokenized-input contract (int64
-  input_ids + int32 attention_mask → float vectors). Stub reports "not
-  built"; the real implementation dlopen()s libonnxruntime and walks the
-  OrtApi table (no link-time dependency, keeps CI green everywhere).
-  Tokenization strategy is decided with the ONNX export batch.
+  ONNX Runtime backend: the tokenized embedding contract (int64 input_ids
+  + int32 attention_mask → float vectors) and a generic named-tensor
+  run path (float32/int64/int32 in/out) for the diarization models.
+  Stub reports "not built"; the real implementation dlopen()s
+  libonnxruntime and walks the OrtApi table (no link-time dependency,
+  keeps CI green everywhere). Tokenization strategy is decided with the
+  ONNX export batch.
 - `TrnscrbApp/main.swift` — executable entry point. The macOS menu bar,
   PTT tap, AX paste, and ScreenCaptureKit work lands here, `#if os(macOS)`
   and compile-only on the user's Mac.
 
 ## Not yet ported
 
-**Batch A — portable logic** (no inference, no OS surface):
-`glossary.py`, `titles.py`, `meet.py`, `obsidian.py`, `action_items.py`,
-`search.py` (keyword side; vector side = ONNX FFI), `backlog.py`
+**Batch A — portable logic** (no inference, no OS surface). Landed:
+`titles.py`, `search.py` (keyword side; vector side = ONNX FFI),
+`obsidian.py` + `action_items.py`, `attribution.py` + `echo.py`.
+Remaining: `glossary.py` + `meet.py` (in flight), `backlog.py`
 (`finalize_wav_header` + orchestration behind `TranscriberBackend`),
-`attribution.py`, `catalog.py`, `echo.py`, `health.py`,
-`single_instance.py`, `voiceprints.py` (store + math; embeddings arrive
-from the diarizer FFI). `calendar_integration.py` and `rollout.py` are OS
-surface (subprocess/osascript/self-update) and move to Batch C.
+`catalog.py`, `health.py`, `single_instance.py`, `voiceprints.py`
+(store + math; embeddings arrive from the diarizer FFI) — in flight.
+`calendar_integration.py` and `rollout.py` are OS surface
+(subprocess/osascript/self-update) and move to Batch C.
 
 Ported in parallel worktrees with per-module golden fixtures (see
 `BATCH-A.md` for the porter contract); each lands as its own commit and
