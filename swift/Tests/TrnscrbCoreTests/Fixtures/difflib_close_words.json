@@ -1,0 +1,126 @@
+[
+  {
+    "input": {
+      "word": [
+        "the",
+        "quick",
+        "brown",
+        "fox"
+      ],
+      "possibilities": [
+        [
+          "the",
+          "quick",
+          "brown",
+          "fox"
+        ],
+        [
+          "the",
+          "quick",
+          "brun",
+          "fox"
+        ],
+        [
+          "the",
+          "quick",
+          "fox"
+        ],
+        [
+          "a",
+          "very",
+          "different",
+          "sentence"
+        ]
+      ],
+      "n": 2,
+      "cutoff": 0.7
+    },
+    "expected": [
+      [
+        "the",
+        "quick",
+        "brown",
+        "fox"
+      ],
+      [
+        "the",
+        "quick",
+        "fox"
+      ]
+    ]
+  },
+  {
+    "input": {
+      "word": [
+        "ship",
+        "on",
+        "friday"
+      ],
+      "possibilities": [
+        [
+          "ship",
+          "on",
+          "friday"
+        ],
+        [
+          "ship",
+          "on",
+          "monday"
+        ],
+        [
+          "ship",
+          "friday"
+        ]
+      ],
+      "n": 3,
+      "cutoff": 0.6
+    },
+    "expected": [
+      [
+        "ship",
+        "on",
+        "friday"
+      ],
+      [
+        "ship",
+        "friday"
+      ],
+      [
+        "ship",
+        "on",
+        "monday"
+      ]
+    ]
+  },
+  {
+    "input": {
+      "word": [
+        "x"
+      ],
+      "possibilities": [
+        [
+          "x"
+        ],
+        [
+          "y"
+        ],
+        [
+          "xx"
+        ],
+        [
+          "x"
+        ]
+      ],
+      "n": 3,
+      "cutoff": 0.5
+    },
+    "expected": [
+      [
+        "x"
+      ],
+      [
+        "x"
+      ]
+    ]
+  }
+]

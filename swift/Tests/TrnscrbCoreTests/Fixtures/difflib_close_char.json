@@ -1,0 +1,192 @@
+[
+  {
+    "input": {
+      "word": "policloud",
+      "possibilities": [
+        "policloud",
+        "poly cloud",
+        "policlouds",
+        "poli cloud",
+        "cloud",
+        "polyclo"
+      ],
+      "n": 3,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "policloud",
+      "policlouds",
+      "poli cloud"
+    ]
+  },
+  {
+    "input": {
+      "word": "cat",
+      "possibilities": [
+        "act",
+        "bat",
+        "cat",
+        "tac"
+      ],
+      "n": 1,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "cat"
+    ]
+  },
+  {
+    "input": {
+      "word": "cat",
+      "possibilities": [
+        "act",
+        "bat",
+        "cat",
+        "tac"
+      ],
+      "n": 4,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "cat",
+      "bat",
+      "act"
+    ]
+  },
+  {
+    "input": {
+      "word": "kubernetes",
+      "possibilities": [
+        "kubernets",
+        "kubernetes",
+        "kubernet",
+        "kube"
+      ],
+      "n": 1,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "kubernetes"
+    ]
+  },
+  {
+    "input": {
+      "word": "meeting",
+      "possibilities": [
+        "meeting",
+        "meetings",
+        "meet",
+        "meeting."
+      ],
+      "n": 3,
+      "cutoff": 0.9
+    },
+    "expected": [
+      "meeting",
+      "meetings",
+      "meeting."
+    ]
+  },
+  {
+    "input": {
+      "word": "meeting",
+      "possibilities": [
+        "meeting",
+        "meetings",
+        "meet"
+      ],
+      "n": 3,
+      "cutoff": 1.0
+    },
+    "expected": [
+      "meeting"
+    ]
+  },
+  {
+    "input": {
+      "word": "trnscrb",
+      "possibilities": [
+        "trnscrb",
+        "transcrib",
+        "trnscrbx",
+        "unrelated"
+      ],
+      "n": 2,
+      "cutoff": 0.0
+    },
+    "expected": [
+      "trnscrb",
+      "trnscrbx"
+    ]
+  },
+  {
+    "input": {
+      "word": "straße",
+      "possibilities": [
+        "strasse",
+        "straße",
+        "Strasse",
+        "strasse."
+      ],
+      "n": 3,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "straße",
+      "strasse",
+      "strasse."
+    ]
+  },
+  {
+    "input": {
+      "word": "café ☕",
+      "possibilities": [
+        "café",
+        "café ☕",
+        "cafe ☕",
+        "coffee ☕"
+      ],
+      "n": 3,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "café ☕",
+      "cafe ☕",
+      "café"
+    ]
+  },
+  {
+    "input": {
+      "word": "",
+      "possibilities": [
+        "a",
+        ""
+      ],
+      "n": 2,
+      "cutoff": 0.0
+    },
+    "expected": [
+      "",
+      "a"
+    ]
+  },
+  {
+    "input": {
+      "word": "aaaa",
+      "possibilities": [
+        "a",
+        "aa",
+        "aaa",
+        "aaaa",
+        "aaaaa"
+      ],
+      "n": 3,
+      "cutoff": 0.6
+    },
+    "expected": [
+      "aaaa",
+      "aaaaa",
+      "aaa"
+    ]
+  }
+]
