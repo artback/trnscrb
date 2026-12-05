@@ -1,0 +1,31 @@
+{
+  "result_id": "voice-1",
+  "store": {
+    "version": 2,
+    "model": "pyannote",
+    "space": "embedding",
+    "voices": {
+      "voice-1": {
+        "vector": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "name": "",
+        "observations": 1,
+        "speech_secs": 200.0,
+        "seen": [
+          {
+            "meeting": "2024-01-15 standup",
+            "label": "SPEAKER_01",
+            "secs": 200.0,
+            "at": "2024-01-15T10:30:00"
+          }
+        ],
+        "updated_at": "2024-01-15T10:30:00"
+      }
+    },
+    "next_id": 2
+  }
+}

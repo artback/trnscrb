@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "model": "old-model",
+  "space": "embedding",
+  "voices": {
+    "voice-1": {
+      "vector": [
+        0.1,
+        0.2,
+        0.3
+      ],
+      "name": "Alice",
+      "observations": 5,
+      "speech_secs": 300.0,
+      "seen": [],
+      "updated_at": "2024-01-01"
+    },
+    "voice-2": {
+      "vector": [
+        0.4,
+        0.5,
+        0.6
+      ],
+      "name": "Bob",
+      "observations": 3,
+      "speech_secs": 150.0,
+      "seen": [],
+      "updated_at": "2024-02-01"
+    }
+  },
+  "next_id": 3
+}

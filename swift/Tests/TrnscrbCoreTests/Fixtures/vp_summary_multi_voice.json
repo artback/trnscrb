@@ -1,0 +1,38 @@
+[
+  {
+    "id": "voice-1",
+    "name": "Alice",
+    "observations": 5,
+    "speech_secs": 240.5,
+    "updated_at": "2024-06-01T14:00:00",
+    "dimension": 4,
+    "clip": false,
+    "meetings": [
+      "2024-05-01 planning",
+      "2024-06-01 sprint review"
+    ]
+  },
+  {
+    "id": "voice-2",
+    "name": "",
+    "observations": 1,
+    "speech_secs": 200.0,
+    "updated_at": "",
+    "dimension": 4,
+    "clip": false,
+    "meetings": []
+  },
+  {
+    "id": "voice-3",
+    "name": "Dr. Müller-Straße",
+    "observations": 3,
+    "speech_secs": 150.7,
+    "updated_at": "2024-05-01T10:00:00",
+    "dimension": 4,
+    "clip": false,
+    "meetings": [
+      "2024-03-15 kickoff",
+      "2024-05-01 planning"
+    ]
+  }
+]

@@ -1,0 +1,76 @@
+{
+  "result": true,
+  "store": {
+    "version": 2,
+    "model": "pyannote/speaker-diarization-3.1",
+    "space": "embedding",
+    "voices": {
+      "voice-1": {
+        "vector": [
+          0.1,
+          0.2,
+          0.3,
+          0.4
+        ],
+        "name": "Alice",
+        "observations": 5,
+        "speech_secs": 240.5,
+        "seen": [
+          {
+            "meeting": "2024-05-01 planning",
+            "label": "Alice",
+            "secs": 45.0,
+            "at": "2024-05-01T10:00:00"
+          },
+          {
+            "meeting": "2024-06-01 sprint review",
+            "label": "Alice",
+            "secs": 80.0,
+            "at": "2024-06-01T14:00:00"
+          }
+        ],
+        "updated_at": "2024-06-01T14:00:00"
+      },
+      "voice-2": {
+        "vector": [
+          -0.1,
+          0.3,
+          -0.2,
+          0.5
+        ],
+        "name": "Bob",
+        "observations": 1,
+        "speech_secs": 200.0,
+        "seen": [],
+        "updated_at": ""
+      },
+      "voice-3": {
+        "vector": [
+          0.01,
+          0.02,
+          0.03,
+          0.04
+        ],
+        "name": "Dr. Müller-Straße",
+        "observations": 3,
+        "speech_secs": 150.7,
+        "seen": [
+          {
+            "meeting": "2024-03-15 kickoff",
+            "label": "SPEAKER_02",
+            "secs": 50.0,
+            "at": "2024-03-15T09:00:00"
+          },
+          {
+            "meeting": "2024-05-01 planning",
+            "label": "SPEAKER_02",
+            "secs": 60.0,
+            "at": "2024-05-01T10:00:00"
+          }
+        ],
+        "updated_at": "2024-05-01T10:00:00"
+      }
+    },
+    "next_id": 4
+  }
+}
