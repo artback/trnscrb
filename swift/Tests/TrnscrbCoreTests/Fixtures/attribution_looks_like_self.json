@@ -1,0 +1,79 @@
+[
+  {
+    "input": {
+      "attendee": "Alice",
+      "userName": "Alice"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "alice",
+      "userName": "Alice"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "ALICE",
+      "userName": "alice"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "ä",
+      "userName": "ä"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "Bob Smith",
+      "userName": "Bob"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "Smith Bob",
+      "userName": "Bob"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "Alice",
+      "userName": "Bob"
+    },
+    "expected": false
+  },
+  {
+    "input": {
+      "attendee": "Alice",
+      "userName": ""
+    },
+    "expected": false
+  },
+  {
+    "input": {
+      "attendee": "",
+      "userName": "Alice"
+    },
+    "expected": false
+  },
+  {
+    "input": {
+      "attendee": "Alice Smith",
+      "userName": "Alice"
+    },
+    "expected": true
+  },
+  {
+    "input": {
+      "attendee": "Alicia",
+      "userName": "Alice"
+    },
+    "expected": false
+  }
+]

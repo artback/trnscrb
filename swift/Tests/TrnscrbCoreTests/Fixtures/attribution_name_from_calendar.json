@@ -1,0 +1,236 @@
+[
+  {
+    "input": {
+      "segments": [],
+      "event": null,
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": null,
+      "segments_after": []
+    }
+  },
+  {
+    "input": {
+      "segments": [],
+      "event": {
+        "attendees": []
+      },
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": null,
+      "segments_after": []
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Them",
+          "text": "hello"
+        },
+        {
+          "start": 1.0,
+          "end": 2.0,
+          "speaker": "Me",
+          "text": "hi"
+        },
+        {
+          "start": 2.0,
+          "end": 3.0,
+          "speaker": "Them",
+          "text": "bye"
+        }
+      ],
+      "event": {
+        "attendees": [
+          "Alice",
+          "Bob"
+        ]
+      },
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": "Bob",
+      "segments_after": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Bob",
+          "text": "hello"
+        },
+        {
+          "start": 1.0,
+          "end": 2.0,
+          "speaker": "Me",
+          "text": "hi"
+        },
+        {
+          "start": 2.0,
+          "end": 3.0,
+          "speaker": "Bob",
+          "text": "bye"
+        }
+      ]
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Me",
+          "text": "hi"
+        }
+      ],
+      "event": {
+        "attendees": [
+          "Alice",
+          "Bob"
+        ]
+      },
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": null,
+      "segments_after": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Me",
+          "text": "hi"
+        }
+      ]
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Them",
+          "text": "hello"
+        }
+      ],
+      "event": {
+        "attendees": [
+          "Alice",
+          "Bob",
+          "Charlie"
+        ]
+      },
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": null,
+      "segments_after": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Them",
+          "text": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Them",
+          "text": "hello"
+        }
+      ],
+      "event": {
+        "attendees": [
+          "Alice"
+        ]
+      },
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": null,
+      "segments_after": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": "Them",
+          "text": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "input": {
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": null,
+          "text": "hello"
+        },
+        {
+          "start": 1.0,
+          "end": 2.0,
+          "speaker": "",
+          "text": "hi"
+        },
+        {
+          "start": 2.0,
+          "end": 3.0,
+          "speaker": "Unknown",
+          "text": "bye"
+        },
+        {
+          "start": 3.0,
+          "end": 4.0,
+          "speaker": "Them",
+          "text": "test"
+        }
+      ],
+      "event": {
+        "attendees": [
+          "Alice",
+          "Bob"
+        ]
+      },
+      "userName": "Alice"
+    },
+    "expected": {
+      "renamed_name": "Bob",
+      "segments_after": [
+        {
+          "start": 0.0,
+          "end": 1.0,
+          "speaker": null,
+          "text": "hello"
+        },
+        {
+          "start": 1.0,
+          "end": 2.0,
+          "speaker": "",
+          "text": "hi"
+        },
+        {
+          "start": 2.0,
+          "end": 3.0,
+          "speaker": "Unknown",
+          "text": "bye"
+        },
+        {
+          "start": 3.0,
+          "end": 4.0,
+          "speaker": "Bob",
+          "text": "test"
+        }
+      ]
+    }
+  }
+]
