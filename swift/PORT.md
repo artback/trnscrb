@@ -60,9 +60,21 @@ updates this table.
   faster-whisper; no Python needed).
 - `semantic_search.py` → ONNX Runtime over the sentence-transformers ONNX
   export.
-- `diarizer.py` — the hard Python lock. Options agreed upstream: 3D-Speaker
-  C++ (quality tradeoff), ONNX export + onnxruntime, drop, or embedded
-  CPython sidecar. Decision pending.
+- `diarizer.py` — the hard Python lock. The Python app runs a pyannote
+  pipeline (speaker-diarization-community-1, 3.1 fallback): a segmentation
+  model + an embedding model + CPU clustering on top. **Decision (2026-12-05):
+  ONNX export + ONNX Runtime** — the segmentation and embedding models export
+  to ONNX (dynamic time axes), the clustering is plain CPU math that ports to
+  Swift, and the runtime is the `TrnscrbONNX` shim already in the package.
+  Rejected: 3D-Speaker C++ (build-system weight, no quality gain over the
+  same models in ONNX), embedded CPython sidecar (violates the no-Python
+  install goal; kept as the documented fallback if export quality regresses),
+  drop (speaker labels drive voiceprints, attribution, and speaker-scoped
+  search). The export itself is a developer-side Python script (torch +
+  `torch.onnx.export`), run once per model bump — Python stays a
+  contributor/CI dependency, not a user dependency. The `TrnscrbONNX` facade
+  gains a generic tensor-in/tensor-out path (the current facade is
+  tokenized-text only) in the same batch.
 - `apple_speech.py` → Apple Speech framework / MLX C API.
 
 **Batch C — macOS shell** (user's Mac only): `menu_bar.py`, `dictation.py`,
