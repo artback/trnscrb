@@ -26,9 +26,8 @@ os.makedirs(os.path.join(_tmpdir, "meeting-notes"), exist_ok=True)
 
 _repo_root = Path(__file__).resolve().parents[3]  # trnscrb-swift-glossary
 sys.path.insert(0, str(_repo_root))
-from trnscrb import glossary as glossary_mod
-from trnscrb import meet as meet_mod
-from trnscrb import storage
+from trnscrb import glossary as glossary_mod  # noqa: E402
+from trnscrb import meet as meet_mod  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[3] / "swift" / "Tests" / "TrnscrbCoreTests" / "Fixtures"
 
@@ -41,6 +40,7 @@ def dump(name: str, payload) -> None:
 
 
 # ─── GLOSSARY FIXTURES ────────────────────────────────────────────────────
+
 
 def test_glossary_roundtrip() -> dict:
     """Save/load byte equality including Unicode terms."""
@@ -130,10 +130,12 @@ def test_add_terms_merge() -> dict:
         {"term": "Hivenet", "aliases": ["high vnet"]},
     ]
     glossary_mod.save(current)
-    updated = glossary_mod.add_terms([
-        {"term": "Hivenet", "aliases": ["hive net", "highvnet"]},
-        {"term": "Policloud", "aliases": ["poly cloud"]},
-    ])
+    updated = glossary_mod.add_terms(
+        [
+            {"term": "Hivenet", "aliases": ["hive net", "highvnet"]},
+            {"term": "Policloud", "aliases": ["poly cloud"]},
+        ]
+    )
     return {"updated": updated}
 
 
@@ -165,15 +167,18 @@ def test_suggest_from_transcripts() -> dict:
     # Create some dummy transcript files with capitalised words
     notes_dir = os.path.join(_tmpdir, "meeting-notes")
     import time
+
     base_time = time.time()
-    for i, content in enumerate([
-        "the policloud platform is amazing",
-        "we discussed kubernets upgrades",
-        "hivenet stood up the new cluster",
-        "the POLICloud dashboard shows latency",
-        "can someone check the Kubernetes config",
-    ]):
-        path = os.path.join(notes_dir, f"2026-01-{i+1:02d}_10-00-00_test-{i}.txt")
+    for i, content in enumerate(
+        [
+            "the policloud platform is amazing",
+            "we discussed kubernets upgrades",
+            "hivenet stood up the new cluster",
+            "the POLICloud dashboard shows latency",
+            "can someone check the Kubernetes config",
+        ]
+    ):
+        path = os.path.join(notes_dir, f"2026-01-{i + 1:02d}_10-00-00_test-{i}.txt")
         Path(path).write_text(content)
         # Ensure modification times are in order
         os.utime(path, (base_time + i, base_time + i))
@@ -289,13 +294,13 @@ def test_meet_parse_header() -> dict:
 def test_parse_transcript() -> dict:
     """Parse our own saved transcript format."""
     from trnscrb.storage import _SEPARATOR
+
     separator = _SEPARATOR
     transcript = (
         "Meeting: Test Meeting\n"
         "Date:    2026-08-10 14:00\n"
         "Duration: 00:30\n"
-        "\n"
-        + separator + "\n"
+        "\n" + separator + "\n"
         "\n"
         "[Anna]\n"
         "  00:00  Good morning everyone\n"
@@ -314,12 +319,19 @@ def test_parse_transcript() -> dict:
 def test_map_speakers() -> dict:
     """map_speakers: clear winner scenario."""
     ours = [
-        {"speaker": "Unknown", "text": "the policloud cluster is running on kubernetes and we need to update the configuration for the next deployment"},
+        {
+            "speaker": "Unknown",
+            "text": "the policloud cluster is running on kubernetes and we need to update "
+            "the configuration for the next deployment",
+        },
         {"speaker": "Unknown2", "text": "I'll handle the documentation updates for the team"},
     ]
     theirs = [
         {"speaker": "Jonathan Artback", "text": "the policloud cluster is running on kubernetes"},
-        {"speaker": "Jonathan Artback", "text": "we need to update the configuration for the next deployment"},
+        {
+            "speaker": "Jonathan Artback",
+            "text": "we need to update the configuration for the next deployment",
+        },
         {"speaker": "Anna Schmidt", "text": "I'll handle the documentation updates"},
     ]
     mapping = meet_mod.map_speakers(ours, theirs)
@@ -333,7 +345,10 @@ def test_map_speakers() -> dict:
 def test_map_speakers_below_threshold() -> dict:
     """map_speakers: contested / below threshold."""
     ours = [
-        {"speaker": "Unknown", "text": "the meeting is about the project timeline and budget planning"},
+        {
+            "speaker": "Unknown",
+            "text": "the meeting is about the project timeline and budget planning",
+        },
     ]
     theirs = [
         {"speaker": "Jonathan Artback", "text": "we discussed the timeline"},

@@ -1,17 +1,5 @@
 [
   {
-    "input": "microsoft teams",
-    "expected": true
-  },
-  {
-    "input": "MICROSOFT TEAMS",
-    "expected": true
-  },
-  {
-    "input": "Microsoft teams",
-    "expected": true
-  },
-  {
     "input": "",
     "expected": true
   },
@@ -21,18 +9,6 @@
   },
   {
     "input": "",
-    "expected": true
-  },
-  {
-    "input": "facetime",
-    "expected": true
-  },
-  {
-    "input": "FACETIME",
-    "expected": true
-  },
-  {
-    "input": "Facetime",
     "expected": true
   },
   {
@@ -60,6 +36,18 @@
     "expected": true
   },
   {
+    "input": "facetime",
+    "expected": true
+  },
+  {
+    "input": "FACETIME",
+    "expected": true
+  },
+  {
+    "input": "Facetime",
+    "expected": true
+  },
+  {
     "input": "google meet",
     "expected": true
   },
@@ -81,6 +69,42 @@
   },
   {
     "input": "Loom",
+    "expected": true
+  },
+  {
+    "input": "meeting",
+    "expected": true
+  },
+  {
+    "input": "MEETING",
+    "expected": true
+  },
+  {
+    "input": "Meeting",
+    "expected": true
+  },
+  {
+    "input": "microsoft teams",
+    "expected": true
+  },
+  {
+    "input": "MICROSOFT TEAMS",
+    "expected": true
+  },
+  {
+    "input": "Microsoft teams",
+    "expected": true
+  },
+  {
+    "input": "slack huddle",
+    "expected": true
+  },
+  {
+    "input": "SLACK HUDDLE",
+    "expected": true
+  },
+  {
+    "input": "Slack huddle",
     "expected": true
   },
   {
@@ -108,30 +132,6 @@
     "expected": true
   },
   {
-    "input": "zoom",
-    "expected": true
-  },
-  {
-    "input": "ZOOM",
-    "expected": true
-  },
-  {
-    "input": "Zoom",
-    "expected": true
-  },
-  {
-    "input": "slack huddle",
-    "expected": true
-  },
-  {
-    "input": "SLACK HUDDLE",
-    "expected": true
-  },
-  {
-    "input": "Slack huddle",
-    "expected": true
-  },
-  {
     "input": "webex",
     "expected": true
   },
@@ -144,15 +144,15 @@
     "expected": true
   },
   {
-    "input": "meeting",
+    "input": "zoom",
     "expected": true
   },
   {
-    "input": "MEETING",
+    "input": "ZOOM",
     "expected": true
   },
   {
-    "input": "Meeting",
+    "input": "Zoom",
     "expected": true
   },
   {

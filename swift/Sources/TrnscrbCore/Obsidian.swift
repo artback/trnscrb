@@ -234,6 +234,7 @@ public enum Obsidian {
     // ── read / write arbitrary notes ───────────────────────────────────
 
     /// Write an arbitrary note into the vault.
+    @discardableResult
     public static func writeNote(filename: String, text: String, ctx: ObsidianContext) -> URL? {
         let dir = meetingsDir(ctx)
         guard let d = dir else { return nil }

@@ -10,11 +10,13 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
 
-# Before importing trnscrb: point HOME at a fresh tempdir.
-TMPDIR = tempfile.mkdtemp()
+# Before importing trnscrb: point HOME at a fixed path so the repo_dir
+# fixtures are byte-identical on every machine — a mkdtemp name would drift
+# per run and fail the CI fixture-drift job.
+TMPDIR = "/tmp/trnscrb-catalog-fixture-home"
+os.makedirs(TMPDIR, exist_ok=True)
 os.environ["HOME"] = TMPDIR
 os.environ["TRNSCRB_LOG_DIR"] = TMPDIR
 
@@ -24,17 +26,14 @@ sys.path.insert(0, str(WORKTREE))
 
 from trnscrb.catalog import (  # noqa: E402
     CATALOG,
-    _entry_by_id as entry_by_id,
-    _hf_hub_root as hf_hub_root,
-    _repo_dir as repo_dir,
-    _snapshot_files as snapshot_files,
     configured_entries,
     disk_size,
-    machine_facts,
     recommend,
     verify,
     verify_all,
 )
+from trnscrb.catalog import _entry_by_id as entry_by_id  # noqa: E402
+from trnscrb.catalog import _repo_dir as repo_dir  # noqa: E402
 
 OUT = WORKTREE / "swift" / "Tests" / "TrnscrbCoreTests" / "Fixtures"
 
@@ -108,18 +107,21 @@ def main() -> None:
     # --------------------------------------------------------- hash fixture
     # Write a known-vector file and compute its sha256
     test_data = b"hello world"
-    hash_result = {"data": test_data.hex(), "sha256": __import__("hashlib").sha256(test_data).hexdigest()}
+    sha256 = __import__("hashlib").sha256(test_data).hexdigest()
+    hash_result = {"data": test_data.hex(), "sha256": sha256}
     dump("catalog_sha256_vector.json", hash_result)
 
     # -------------------------------------------------------- repo_dir paths
     repo_paths = []
     for entry in CATALOG[:3]:
         rd = repo_dir(entry)
-        repo_paths.append({
-            "entry_id": entry["id"],
-            "source": entry["source"],
-            "repo_dir": str(rd),
-        })
+        repo_paths.append(
+            {
+                "entry_id": entry["id"],
+                "source": entry["source"],
+                "repo_dir": str(rd),
+            }
+        )
     dump("catalog_repo_dir.json", repo_paths)
 
     # ----------------------------------------------------------- disk_size zero

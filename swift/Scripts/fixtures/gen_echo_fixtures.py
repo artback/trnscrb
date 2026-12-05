@@ -38,6 +38,7 @@ def dump(name: str, payload) -> None:
 
 # ── _rms ───────────────────────────────────────────────────────────────────
 
+
 def rms_case(x) -> dict:
     return {
         "input": {"x": x},
@@ -58,6 +59,7 @@ def gen_rms_fixtures() -> None:
 
 # ── EchoScorer ─────────────────────────────────────────────────────────────
 
+
 def scorer_case(
     sample_rate: int = 16_000,
     alpha: float = 0.35,
@@ -65,7 +67,7 @@ def scorer_case(
 ) -> dict:
     s = mod.EchoScorer(sample_rate=sample_rate, alpha=alpha)
     scores: list[float] = []
-    for mic, system in (frames or []):
+    for mic, system in frames or []:
         m = np.array(mic, dtype=np.float32)
         sy = np.array(system, dtype=np.float32)
         result = s.update(mic=m, system=sy)
@@ -88,9 +90,11 @@ def gen_scorer_fixtures() -> None:
 
     # --- blocks too short (below decimation factor) ---
     # factor = 16000/8000 = 2, so blocks < 2 are ignored
-    cases.append(scorer_case(
-        frames=[([0.0], [0.0]), ([0.5], [0.5]), ([-1.0], [1.0])],
-    ))
+    cases.append(
+        scorer_case(
+            frames=[([0.0], [0.0]), ([0.5], [0.5]), ([-1.0], [1.0])],
+        )
+    )
 
     # --- warmup: need cap = WINDOW + MAX_LAG = 12000 frames after decimation ---
     # With factor=2, need 12000 * 2 = 24000 samples per stream.
@@ -98,43 +102,59 @@ def gen_scorer_fixtures() -> None:
     n_frames = 6400  # each frame 2 samples at capture rate → 1 sample at target
     warmup_mic = [0.0] * (n_frames * 2)
     warmup_sys = [0.0] * (n_frames * 2)
-    cases.append(scorer_case(frames=[
-        (warmup_mic, warmup_sys),
-    ]))
+    cases.append(
+        scorer_case(
+            frames=[
+                (warmup_mic, warmup_sys),
+            ]
+        )
+    )
 
     # --- clean audio: mic ≠ system, no echo → score near 0 ---
     short_mic = [0.1 * (i % 5) - 0.2 for i in range(32)]
     short_sys = [0.05 * ((i + 3) % 7) - 0.15 for i in range(32)]
-    cases.append(scorer_case(frames=[
-        (short_mic, short_sys),
-        (short_mic, short_sys),
-        (short_mic, short_sys),
-    ]))
+    cases.append(
+        scorer_case(
+            frames=[
+                (short_mic, short_sys),
+                (short_mic, short_sys),
+                (short_mic, short_sys),
+            ]
+        )
+    )
 
     # --- echo present: system audio recorded in mic with delay ---
     # Create a system signal, and a mic signal that copies it with a 50-sample lag
-    system_sig = [0.5 * (0.9 ** i) * np.sin(2 * np.pi * 0.01 * i)
-                  for i in range(256)]
+    system_sig = [0.5 * (0.9**i) * np.sin(2 * np.pi * 0.01 * i) for i in range(256)]
     mic_echo = [0.0] * 64 + system_sig  # delay of 64 samples
     echo_mic = mic_echo + [0.0] * (256 - len(mic_echo) + 64)
     echo_sys = system_sig + [0.0] * (len(echo_mic) - len(system_sig))
-    cases.append(scorer_case(frames=[
-        (echo_mic[:256], echo_sys[:256]),
-        (echo_mic[256:512], echo_sys[256:512]),
-        (echo_mic[512:768], echo_sys[512:768]),
-    ]))
+    cases.append(
+        scorer_case(
+            frames=[
+                (echo_mic[:256], echo_sys[:256]),
+                (echo_mic[256:512], echo_sys[256:512]),
+                (echo_mic[512:768], echo_sys[512:768]),
+            ]
+        )
+    )
 
     # --- silent: both streams quiet → score decays to 0 ---
-    cases.append(scorer_case(frames=[
-        ([0.0001] * 32, [0.0001] * 32),
-        ([0.0001] * 32, [0.0001] * 32),
-        ([0.0001] * 32, [0.0001] * 32),
-    ]))
+    cases.append(
+        scorer_case(
+            frames=[
+                ([0.0001] * 32, [0.0001] * 32),
+                ([0.0001] * 32, [0.0001] * 32),
+                ([0.0001] * 32, [0.0001] * 32),
+            ]
+        )
+    )
 
     dump("echo_scorer.json", cases)
 
 
 # ── confident ───────────────────────────────────────────────────────────────
+
 
 def confident_case(history, threshold=0.5, hysteresis=0.10) -> dict:
     return {

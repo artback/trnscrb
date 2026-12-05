@@ -227,7 +227,10 @@ extension URL {
             let r = String(fileP.dropFirst(baseP.count))
             return r.hasPrefix("/") ? String(r.dropFirst()) : r
         }
-        return self.deletingPathExtension().lastPathComponent
+        // Representation mismatch (e.g. macOS path forms that don't share the
+        // base string) — the bare filename keeps the extension, which callers
+        // re-join against the notes dir.
+        return self.lastPathComponent
     }
 }
 
@@ -235,7 +238,26 @@ extension URL {
 
 private func relName(_ file: URL, notesDir: URL) -> String {
     let rel = file.relativePath(from: notesDir)
-    return rel.isEmpty ? file.deletingPathExtension().lastPathComponent : rel
+    return rel.isEmpty ? file.lastPathComponent : rel
+}
+
+/// Re-join a hit's recorded name against the notes dir. Falls back to the
+/// ``.txt`` variant (names recorded before the extension fix) and, as a last
+/// resort, to a top-level match by filename — covers platform path-form
+/// differences (e.g. macOS URL/path representations) without changing the
+/// fast path when the direct join already resolves.
+private func resolveHitPath(_ name: String, notesDir: URL) -> URL {
+    let fm = FileManager.default
+    let direct = notesDir.appendingPathComponent(name)
+    if fm.fileExists(atPath: direct.path) { return direct }
+    let withExt = direct.appendingPathExtension("txt")
+    if fm.fileExists(atPath: withExt.path) { return withExt }
+    let last = (name as NSString).lastPathComponent
+    if let match = (try? fm.contentsOfDirectory(at: notesDir, includingPropertiesForKeys: nil))?
+        .first(where: { $0.lastPathComponent == last }) {
+        return match
+    }
+    return direct
 }
 
 private func readLines(_ file: URL) -> [String]? {
@@ -599,7 +621,7 @@ public func lineSpeakers(_ lines: [String]) -> [String?] {
 /// the hit's region.
 public func speaks(_ hit: Hit, want: String, notesDir: URL) -> Bool {
     guard hit.lineStart != 0 else { return false }
-    let fullPath = notesDir.appendingPathComponent(hit.name)
+    let fullPath = resolveHitPath(hit.name, notesDir: notesDir)
     guard let lines = readLines(fullPath) else { return false }
 
     let wantLower = Transcript.casefold(want)

@@ -1,10 +1,10 @@
 {
   "ok": true,
   "detail": "ok",
-  "at": "2026-12-05T20:24:10",
+  "at": "2025-06-15T14:30:00",
   "meeting": "meeting_1",
   "runs": 1,
   "failures": 0,
   "failing_since": "",
-  "last_ok_at": "2026-12-05T20:24:10"
+  "last_ok_at": "2025-06-15T14:30:00"
 }

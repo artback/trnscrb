@@ -11,7 +11,8 @@
     "sample_rate": 16000,
     "byte_rate": 32000,
     "block_align": 2,
-    "bits_per_sample": 16
+    "bits_per_sample": 16,
+    "data_chunk_size": 0
   },
   {
     "data_size": 44,
@@ -25,7 +26,8 @@
     "sample_rate": 16000,
     "byte_rate": 32000,
     "block_align": 2,
-    "bits_per_sample": 16
+    "bits_per_sample": 16,
+    "data_chunk_size": 44
   },
   {
     "data_size": 100,
@@ -39,7 +41,8 @@
     "sample_rate": 16000,
     "byte_rate": 32000,
     "block_align": 2,
-    "bits_per_sample": 16
+    "bits_per_sample": 16,
+    "data_chunk_size": 100
   },
   {
     "data_size": 16000,
@@ -53,7 +56,8 @@
     "sample_rate": 16000,
     "byte_rate": 32000,
     "block_align": 2,
-    "bits_per_sample": 16
+    "bits_per_sample": 16,
+    "data_chunk_size": 16000
   },
   {
     "data_size": 160000,
@@ -67,6 +71,7 @@
     "sample_rate": 16000,
     "byte_rate": 32000,
     "block_align": 2,
-    "bits_per_sample": 16
+    "bits_per_sample": 16,
+    "data_chunk_size": 160000
   }
 ]

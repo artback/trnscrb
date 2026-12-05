@@ -22,6 +22,13 @@ left, and how the cutover happens.
 | `action_items.py` | `ActionItems.swift` | Done. JSON store (byte layout pinned), JIRA/GitHub extraction, owner semantics, parse/record/resolve/link/sync/render. `_item_id` digest via `SHA1.swift` (pure-Swift sha1, no CryptoKit on Linux — the Python source uses sha1). |
 | `attribution.py` | `Attribution.swift` | Done. `_speech_floor`, `self_speaker`, `recent_speech_ratio`, `name_from_calendar`, `name_voice_from_calendar`, `_looks_like_self`, `label_segments` over a `SpeechTimeline` data seam (the Python `timeline` object's surface, so the math stays pure). `live_speech_ratio`'s recorder state arrives as a small struct at the app layer. |
 | `echo.py` | `Echo.swift` | Done. `_rms` (shared with attribution), `EchoScorer` state machine incl. `_best_ncc`, `confident` hysteresis. `_rms([]) -> nan` matches Python's `sqrt(mean([]))`. |
+| `glossary.py` | `Glossary.swift` | Done. Load/save (byte layout pinned), `add_terms`/`train_term`/`remove_term`, `hotwords` (whisper biasing format), fuzzy `correct` (nudge gated on `glossary_fuzzy` setting), `suggest_from_transcripts`. |
+| `meet.py` | `Meet.swift` | Done. Meet export parsing (header/turns), `map_speakers` (fuzzy vote thresholds, one-for-one and many-for-one mishearings), `apply_names`. |
+| `voiceprints.py` | `Voiceprints.swift` | Done. Store (byte layout pinned, v1 migration), cosine match (threshold + margin + founding-age gate), `observe` transitions, `_survivor` merge rules, `merge`/`dedupe`, `enrol`/`keep_sample`, `name_voice`/`find_by_name`/`forget`/`prune`, `speech_by_speaker`, `summary`. |
+| `catalog.py` | `Catalog.swift` | Done. Entry table, `configured_entries`, `recommend`, `verify`/`verify_all`, `disk_size` over the HF-hub cache layout. |
+| `health.py` | `Health.swift` | Done. Component store (ok/failure runs, `failing_since`), `describe` strings, `should_notify` matrix, `note_start`/`note_healthy_uptime` crash-loop window, `unhealthy`. |
+| `single_instance.py` | `SingleInstance.swift` | Done. Lock-file pid liveness + stale-lock takeover. |
+| `backlog.py` | `Backlog.swift` | Done. `finalize_wav_header` (RIFF bytes byte-exact), backlog store; the transcription orchestration runs behind `TranscriberBackend`. |
 | ASR/ONNX FFI | `Transcriber.swift` | Interface layer done. `TranscriberBackend` protocol, `CT2Transcriber` (C facade: timestamped segments + detected language + initial-prompt hotword biasing), `ONNXSession` (tokenized `embed` path + generic named-tensor `run` for the diarization models), `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
 | `diarizer.py` (seam) | `Diarizer.swift` | Protocol done. `DiarizationSegment`, `DiarizerBackend`, `NoopDiarizer` (degrades like the Python app without pyannote). The ONNX implementation (pyannote segmentation + embedding exports through `ONNXSession`'s generic run, CPU clustering in Swift) lands with the export batch. |
 
@@ -53,11 +60,11 @@ ties, retention cases) and the Swift tests assert byte equality.
 
 **Batch A — portable logic** (no inference, no OS surface). Landed:
 `titles.py`, `search.py` (keyword side; vector side = ONNX FFI),
-`obsidian.py` + `action_items.py`, `attribution.py` + `echo.py`.
-Remaining: `glossary.py` + `meet.py` (in flight), `backlog.py`
-(`finalize_wav_header` + orchestration behind `TranscriberBackend`),
-`catalog.py`, `health.py`, `single_instance.py`, `voiceprints.py`
-(store + math; embeddings arrive from the diarizer FFI) — in flight.
+`obsidian.py` + `action_items.py`, `attribution.py` + `echo.py`,
+`glossary.py` + `meet.py`, `voiceprints.py` (store + math; embeddings
+arrive from the diarizer FFI), `catalog.py`, `health.py`,
+`single_instance.py`, `backlog.py` (`finalize_wav_header` + orchestration
+behind `TranscriberBackend`).
 `calendar_integration.py` and `rollout.py` are OS surface
 (subprocess/osascript/self-update) and move to Batch C.
 

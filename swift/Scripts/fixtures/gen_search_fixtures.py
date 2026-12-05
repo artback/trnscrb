@@ -14,10 +14,11 @@ from __future__ import annotations
 import json
 import os
 import sys
-from pathlib import Path
 
 # Point HOME at a temp dir so modules don't touch the real filesystem.
 import tempfile
+from pathlib import Path
+
 TMP = tempfile.mkdtemp()
 os.environ["HOME"] = TMP
 os.environ["TRNSCRB_LOG_DIR"] = TMP
@@ -25,7 +26,7 @@ os.environ["TRNSCRB_LOG_DIR"] = TMP
 OUT = Path(__file__).resolve().parents[2] / "Tests" / "TrnscrbCoreTests" / "Fixtures"
 sys.path.insert(0, str(Path(__file__).resolve().parents[2].parents[0]))
 
-from trnscrb import search, semantic_search
+from trnscrb import search, semantic_search  # noqa: E402
 
 
 def dump(name: str, payload) -> None:
@@ -160,15 +161,20 @@ def test_keyword_rank() -> list[dict]:
     results: list[dict] = []
 
     from trnscrb import storage
+
     old_notes = storage.NOTES_DIR
-    notes_dir = OUT.parent / ".fixture_notes"
+    # Fresh temp dir per test: a persistent dir would leak files between tests
+    # (test_speaker.txt would inflate files_searched) and between runs.
+    notes_dir = Path(tempfile.mkdtemp(prefix="trnscrb-search-"))
     notes_dir.mkdir(exist_ok=True)
     storage.NOTES_DIR = notes_dir
 
     try:
         corpus = create_corpus(notes_dir)
         # Only include real transcript files (no summaries)
-        real_files = [f for f in corpus if not f.name.startswith("weekly-") and not f.stem.endswith("_annual")]
+        real_files = [
+            f for f in corpus if not f.name.startswith("weekly-") and not f.stem.endswith("_annual")
+        ]
 
         cases = [
             {"query": "billing", "files": "all"},
@@ -183,20 +189,22 @@ def test_keyword_rank() -> list[dict]:
         for case in cases:
             q = case["query"]
             kw_hits = search.keyword_rank(q, real_files, context=1)
-            results.append({
-                "input": {"query": q, "file_count": len(real_files), "context": 1},
-                "results": [
-                    {
-                        "name": h.name,
-                        "text": h.text,
-                        "line_start": h.line_start,
-                        "line_end": h.line_end,
-                        "timestamp": h.timestamp,
-                        "when": h.when,
-                    }
-                    for h in kw_hits
-                ],
-            })
+            results.append(
+                {
+                    "input": {"query": q, "file_count": len(real_files), "context": 1},
+                    "results": [
+                        {
+                            "name": h.name,
+                            "text": h.text,
+                            "line_start": h.line_start,
+                            "line_end": h.line_end,
+                            "timestamp": h.timestamp,
+                            "when": h.when,
+                        }
+                        for h in kw_hits
+                    ],
+                }
+            )
     finally:
         storage.NOTES_DIR = old_notes
 
@@ -211,14 +219,19 @@ def test_rrf_fuse() -> list[dict]:
     results: list[dict] = []
 
     from trnscrb import storage
+
     old_notes = storage.NOTES_DIR
-    notes_dir = OUT.parent / ".fixture_notes"
+    # Fresh temp dir per test: a persistent dir would leak files between tests
+    # (test_speaker.txt would inflate files_searched) and between runs.
+    notes_dir = Path(tempfile.mkdtemp(prefix="trnscrb-search-"))
     notes_dir.mkdir(exist_ok=True)
     storage.NOTES_DIR = notes_dir
 
     try:
         corpus = create_corpus(notes_dir)
-        real_files = [f for f in corpus if not f.name.startswith("weekly-") and not f.stem.endswith("_annual")]
+        real_files = [
+            f for f in corpus if not f.name.startswith("weekly-") and not f.stem.endswith("_annual")
+        ]
 
         # Overlapping: keyword and vector hit the same region
         kw_hits = search.keyword_rank("billing", real_files, context=1)
@@ -233,20 +246,22 @@ def test_rrf_fuse() -> list[dict]:
             )
         ]
         fused = search.fuse(kw_hits, vec_hits)
-        results.append({
-            "input": {"type": "overlapping", "query": "billing"},
-            "results": [
-                {
-                    "name": h.name,
-                    "line_start": h.line_start,
-                    "line_end": h.line_end,
-                    "source": h.source,
-                    "score": round(h.score, 6),
-                    "timestamp": h.timestamp,
-                }
-                for h in fused
-            ],
-        })
+        results.append(
+            {
+                "input": {"type": "overlapping", "query": "billing"},
+                "results": [
+                    {
+                        "name": h.name,
+                        "line_start": h.line_start,
+                        "line_end": h.line_end,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "timestamp": h.timestamp,
+                    }
+                    for h in fused
+                ],
+            }
+        )
 
         # Disjoint: keyword and vector hit different regions
         kw_hits2 = search.keyword_rank("cloud", real_files, context=1)
@@ -261,38 +276,42 @@ def test_rrf_fuse() -> list[dict]:
             )
         ]
         fused2 = search.fuse(kw_hits2, vec_hits2)
-        results.append({
-            "input": {"type": "disjoint", "query": "cloud"},
-            "results": [
-                {
-                    "name": h.name,
-                    "line_start": h.line_start,
-                    "line_end": h.line_end,
-                    "source": h.source,
-                    "score": round(h.score, 6),
-                    "timestamp": h.timestamp,
-                }
-                for h in fused2
-            ],
-        })
+        results.append(
+            {
+                "input": {"type": "disjoint", "query": "cloud"},
+                "results": [
+                    {
+                        "name": h.name,
+                        "line_start": h.line_start,
+                        "line_end": h.line_end,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "timestamp": h.timestamp,
+                    }
+                    for h in fused2
+                ],
+            }
+        )
 
         # Pure keyword (no vector hits)
         kw_only = search.keyword_rank("onboarding", real_files, context=1)
         fused3 = search.fuse(kw_only, [])
-        results.append({
-            "input": {"type": "keyword_only", "query": "onboarding"},
-            "results": [
-                {
-                    "name": h.name,
-                    "line_start": h.line_start,
-                    "line_end": h.line_end,
-                    "source": h.source,
-                    "score": round(h.score, 6),
-                    "timestamp": h.timestamp,
-                }
-                for h in fused3
-            ],
-        })
+        results.append(
+            {
+                "input": {"type": "keyword_only", "query": "onboarding"},
+                "results": [
+                    {
+                        "name": h.name,
+                        "line_start": h.line_start,
+                        "line_end": h.line_end,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "timestamp": h.timestamp,
+                    }
+                    for h in fused3
+                ],
+            }
+        )
     finally:
         storage.NOTES_DIR = old_notes
 
@@ -306,107 +325,176 @@ def test_hybrid_scoping() -> list[dict]:
     """Hybrid scoping: since/until against header dates, speaker chip."""
     results: list[dict] = []
 
-    notes_dir = OUT.parent / ".fixture_notes"
+    # Fresh temp dir per test: a persistent dir would leak files between tests
+    # (test_speaker.txt would inflate files_searched) and between runs.
+    notes_dir = Path(tempfile.mkdtemp(prefix="trnscrb-search-"))
     notes_dir.mkdir(exist_ok=True)
 
     # Monkeypatch storage.NOTES_DIR and search module's internal notes_dir reference
     from trnscrb import storage
+
     old_notes = storage.NOTES_DIR
     storage.NOTES_DIR = notes_dir
 
     # Also update the search module's module-level variable reference
     import trnscrb.search as search_mod
+
     search_mod.storage.NOTES_DIR = notes_dir
 
     try:
-        corpus = create_corpus(notes_dir)
-        real_files = [f for f in corpus if not f.name.startswith("weekly-") and not f.stem.endswith("_annual")]
+        create_corpus(notes_dir)
 
         # Case 1: no filter — all transcripts
         r1 = search.hybrid("billing")
-        results.append({
-            "input": {"query": "billing", "since": "", "until": "", "speaker": "", "path": ""},
-            "results": [
-                {"name": h.name, "source": h.source, "score": round(h.score, 6),
-                 "line_start": h.line_start, "timestamp": h.timestamp}
-                for h in r1.results
-            ],
-            "vector_available": r1.vector_available,
-            "vector_used": r1.vector_used,
-            "files_searched": r1.files_searched,
-        })
+        results.append(
+            {
+                "input": {"query": "billing", "since": "", "until": "", "speaker": "", "path": ""},
+                "results": [
+                    {
+                        "name": h.name,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "line_start": h.line_start,
+                        "timestamp": h.timestamp,
+                    }
+                    for h in r1.results
+                ],
+                "vector_available": r1.vector_available,
+                "vector_used": r1.vector_used,
+                "files_searched": r1.files_searched,
+            }
+        )
 
         # Case 2: since 2024-04-01 — excludes Mar meeting
         r2 = search.hybrid("billing", since="2024-04-01")
-        results.append({
-            "input": {"query": "billing", "since": "2024-04-01", "until": "", "speaker": "", "path": ""},
-            "results": [
-                {"name": h.name, "source": h.source, "score": round(h.score, 6),
-                 "line_start": h.line_start, "timestamp": h.timestamp}
-                for h in r2.results
-            ],
-            "vector_available": r2.vector_available,
-            "vector_used": r2.vector_used,
-            "files_searched": r2.files_searched,
-        })
+        results.append(
+            {
+                "input": {
+                    "query": "billing",
+                    "since": "2024-04-01",
+                    "until": "",
+                    "speaker": "",
+                    "path": "",
+                },
+                "results": [
+                    {
+                        "name": h.name,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "line_start": h.line_start,
+                        "timestamp": h.timestamp,
+                    }
+                    for h in r2.results
+                ],
+                "vector_available": r2.vector_available,
+                "vector_used": r2.vector_used,
+                "files_searched": r2.files_searched,
+            }
+        )
 
         # Case 3: until 2024-03-31 — excludes Apr+ meetings
         r3 = search.hybrid("billing", until="2024-03-31")
-        results.append({
-            "input": {"query": "billing", "since": "", "until": "2024-03-31", "speaker": "", "path": ""},
-            "results": [
-                {"name": h.name, "source": h.source, "score": round(h.score, 6),
-                 "line_start": h.line_start, "timestamp": h.timestamp}
-                for h in r3.results
-            ],
-            "vector_available": r3.vector_available,
-            "vector_used": r3.vector_used,
-            "files_searched": r3.files_searched,
-        })
+        results.append(
+            {
+                "input": {
+                    "query": "billing",
+                    "since": "",
+                    "until": "2024-03-31",
+                    "speaker": "",
+                    "path": "",
+                },
+                "results": [
+                    {
+                        "name": h.name,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "line_start": h.line_start,
+                        "timestamp": h.timestamp,
+                    }
+                    for h in r3.results
+                ],
+                "vector_available": r3.vector_available,
+                "vector_used": r3.vector_used,
+                "files_searched": r3.files_searched,
+            }
+        )
 
         # Case 4: since + until range
         r4 = search.hybrid("billing", since="2024-04-01", until="2024-06-30")
-        results.append({
-            "input": {"query": "billing", "since": "2024-04-01", "until": "2024-06-30", "speaker": "", "path": ""},
-            "results": [
-                {"name": h.name, "source": h.source, "score": round(h.score, 6),
-                 "line_start": h.line_start, "timestamp": h.timestamp}
-                for h in r4.results
-            ],
-            "vector_available": r4.vector_available,
-            "vector_used": r4.vector_used,
-            "files_searched": r4.files_searched,
-        })
+        results.append(
+            {
+                "input": {
+                    "query": "billing",
+                    "since": "2024-04-01",
+                    "until": "2024-06-30",
+                    "speaker": "",
+                    "path": "",
+                },
+                "results": [
+                    {
+                        "name": h.name,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "line_start": h.line_start,
+                        "timestamp": h.timestamp,
+                    }
+                    for h in r4.results
+                ],
+                "vector_available": r4.vector_available,
+                "vector_used": r4.vector_used,
+                "files_searched": r4.files_searched,
+            }
+        )
 
         # Case 5: speaker filter — Alice
         r5 = search.hybrid("billing", speaker="Alice")
-        results.append({
-            "input": {"query": "billing", "since": "", "until": "", "speaker": "Alice", "path": ""},
-            "results": [
-                {"name": h.name, "source": h.source, "score": round(h.score, 6),
-                 "line_start": h.line_start, "timestamp": h.timestamp}
-                for h in r5.results
-            ],
-            "vector_available": r5.vector_available,
-            "vector_used": r5.vector_used,
-            "files_searched": r5.files_searched,
-        })
+        results.append(
+            {
+                "input": {
+                    "query": "billing",
+                    "since": "",
+                    "until": "",
+                    "speaker": "Alice",
+                    "path": "",
+                },
+                "results": [
+                    {
+                        "name": h.name,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "line_start": h.line_start,
+                        "timestamp": h.timestamp,
+                    }
+                    for h in r5.results
+                ],
+                "vector_available": r5.vector_available,
+                "vector_used": r5.vector_used,
+                "files_searched": r5.files_searched,
+            }
+        )
 
         # Case 6: no vector available (noop index)
         # The Python app uses NoopVectorIndex when available() is False
         search_mod._no_vector = True
         r6 = search.hybrid("billing")
-        results.append({
-            "input": {"query": "billing", "use_noop_index": True},
-            "results": [
-                {"name": h.name, "source": h.source, "score": round(h.score, 6),
-                 "line_start": h.line_start, "timestamp": h.timestamp}
-                for h in r6.results
-            ],
-            "vector_available": r6.vector_available,
-            "vector_used": r6.vector_used,
-            "files_searched": r6.files_searched,
-        })
+        results.append(
+            {
+                "input": {"query": "billing", "use_noop_index": True},
+                "results": [
+                    {
+                        "name": h.name,
+                        "source": h.source,
+                        "score": round(h.score, 6),
+                        "line_start": h.line_start,
+                        "timestamp": h.timestamp,
+                    }
+                    for h in r6.results
+                ],
+                "vector_available": r6.vector_available,
+                "vector_used": r6.vector_used,
+                "files_searched": r6.files_searched,
+            }
+        )
         search_mod._no_vector = False
 
     finally:
@@ -428,39 +516,42 @@ def test_chunks() -> list[dict]:
     body += "[Alice]\n"
     # 80 words worth of timestamped lines
     words_for_chunk = (
-        "This is a test transcript with enough words to fill a single chunk of approximately eighty words"
+        "This is a test transcript with enough words to fill a single chunk of "
+        "approximately eighty words"
         " for the passage-based search index that we are building for the semantic search system"
     )
     parts = words_for_chunk.split()
-    for i, chunk_words in enumerate([parts[j:j+20] for j in range(0, len(parts), 20)]):
+    for i, chunk_words in enumerate([parts[j : j + 20] for j in range(0, len(parts), 20)]):
         body += f"  00:{i:02d}:00  " + " ".join(chunk_words) + "\n"
     # Unicode
     body += "  00:04:00  Müller handled the ß and é edge case\n"
 
     kw_chunks = search._chunks_with_lines(body)
-    results.append({
-        "input": {"body_length": len(body), "unicode": True},
-        "chunks": [
-            {"timestamp": c[0], "first": c[1], "last": c[2], "text": c[3]}
-            for c in kw_chunks
-        ],
-    })
+    results.append(
+        {
+            "input": {"body_length": len(body), "unicode": True},
+            "chunks": [
+                {"timestamp": c[0], "first": c[1], "last": c[2], "text": c[3]} for c in kw_chunks
+            ],
+        }
+    )
 
     pure_chunks = semantic_search._chunks(body)
-    results.append({
-        "input": {"body_length": len(body), "unicode": True},
-        "chunks": [
-            {"timestamp": c[0], "text": c[1]}
-            for c in pure_chunks
-        ],
-    })
+    results.append(
+        {
+            "input": {"body_length": len(body), "unicode": True},
+            "chunks": [{"timestamp": c[0], "text": c[1]} for c in pure_chunks],
+        }
+    )
 
     # Edge: empty body
-    results.append({
-        "input": {"body_length": 0},
-        "chunks": list(search._chunks_with_lines("")),
-        "pure_chunks": list(semantic_search._chunks("")),
-    })
+    results.append(
+        {
+            "input": {"body_length": 0},
+            "chunks": list(search._chunks_with_lines("")),
+            "pure_chunks": list(semantic_search._chunks("")),
+        }
+    )
 
     return results
 
@@ -485,25 +576,31 @@ def test_date_parsing() -> list[dict]:
     # _file_date_from: header takes priority over stem
     body_with_header = ["Date: 2024-05-20", "other header line", "Meeting: Test"]
     d1 = search._file_date_from(body_with_header, "2024-03-15_fake")
-    results.append({
-        "input": {"lines": body_with_header, "stem": "2024-03-15_fake"},
-        "expected": d1,
-    })
+    results.append(
+        {
+            "input": {"lines": body_with_header, "stem": "2024-03-15_fake"},
+            "expected": d1,
+        }
+    )
 
     # _file_date_from: stem fallback when no header date
     body_no_date_header = ["Meeting: Test", "Duration: 00:30"]
     d2 = search._file_date_from(body_no_date_header, "2024-07-01_meeting")
-    results.append({
-        "input": {"lines": body_no_date_header, "stem": "2024-07-01_meeting"},
-        "expected": d2,
-    })
+    results.append(
+        {
+            "input": {"lines": body_no_date_header, "stem": "2024-07-01_meeting"},
+            "expected": d2,
+        }
+    )
 
     # _file_date_from: no date at all
     d3 = search._file_date_from(["Meeting: Test"], "no_date_here")
-    results.append({
-        "input": {"lines": ["Meeting: Test"], "stem": "no_date_here"},
-        "expected": d3,
-    })
+    results.append(
+        {
+            "input": {"lines": ["Meeting: Test"], "stem": "no_date_here"},
+            "expected": d3,
+        }
+    )
 
     return results
 
@@ -528,15 +625,20 @@ def test_speaker_detection() -> list[dict]:
     ]
 
     speakers = search._line_speakers(lines)
-    results.append({
-        "input": {"line_count": len(lines)},
-        "speakers": speakers,
-    })
+    results.append(
+        {
+            "input": {"line_count": len(lines)},
+            "speakers": speakers,
+        }
+    )
 
     # Monkeypatch storage.NOTES_DIR for _speaks
     from trnscrb import storage
+
     old_notes = storage.NOTES_DIR
-    notes_dir = OUT.parent / ".fixture_notes"
+    # Fresh temp dir per test: a persistent dir would leak files between tests
+    # (test_speaker.txt would inflate files_searched) and between runs.
+    notes_dir = Path(tempfile.mkdtemp(prefix="trnscrb-search-"))
     notes_dir.mkdir(exist_ok=True)
     storage.NOTES_DIR = notes_dir
 
@@ -548,34 +650,50 @@ def test_speaker_detection() -> list[dict]:
         # _speaks: hit region contains Bob
         hit = search.Hit(
             name="test_speaker.txt",
-            line_start=6, line_end=7,
+            line_start=6,
+            line_end=7,
             text="  00:04:00  I agree",
         )
         r = search._speaks(hit, "bob")
-        results.append({
-            "input": {"hit_line_start": hit.line_start, "hit_line_end": hit.line_end, "want": "bob"},
-            "expected": r,
-        })
+        results.append(
+            {
+                "input": {
+                    "hit_line_start": hit.line_start,
+                    "hit_line_end": hit.line_end,
+                    "want": "bob",
+                },
+                "expected": r,
+            }
+        )
 
         # _speaks: hit region does not contain Bob
         hit2 = search.Hit(
             name="test_speaker.txt",
-            line_start=9, line_end=10,
+            line_start=9,
+            line_end=10,
             text="  00:08:00  Thanks Bob",
         )
         r2 = search._speaks(hit2, "bob")
-        results.append({
-            "input": {"hit_line_start": hit2.line_start, "hit_line_end": hit2.line_end, "want": "bob"},
-            "expected": r2,
-        })
+        results.append(
+            {
+                "input": {
+                    "hit_line_start": hit2.line_start,
+                    "hit_line_end": hit2.line_end,
+                    "want": "bob",
+                },
+                "expected": r2,
+            }
+        )
 
         # _speaks: no line location
         hit3 = search.Hit(name="test.txt", line_start=0, line_end=0, text="")
         r3 = search._speaks(hit3, "bob")
-        results.append({
-            "input": {"hit_line_start": 0, "want": "bob"},
-            "expected": r3,
-        })
+        results.append(
+            {
+                "input": {"hit_line_start": 0, "want": "bob"},
+                "expected": r3,
+            }
+        )
     finally:
         storage.NOTES_DIR = old_notes
 

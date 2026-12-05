@@ -11,7 +11,6 @@ Run:
 from __future__ import annotations
 
 import json
-import math
 import os
 import sys
 from pathlib import Path
@@ -22,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import trnscrb.attribution as mod
-from trnscrb.recorder import SAMPLE_RATE
 import trnscrb.echo as echo_mod
 
 OUT = Path(__file__).resolve().parents[2] / "Tests" / "TrnscrbCoreTests" / "Fixtures"
@@ -42,11 +40,11 @@ def dump(name: str, payload) -> None:
 
 # ── _speech_floor ──────────────────────────────────────────────────────────
 
+
 def floor_case(energy) -> dict:
     return {
         "input": {"energy": energy},
-        "expected": mod._speech_floor(
-            __import__("numpy").array(energy, dtype=float)),
+        "expected": mod._speech_floor(__import__("numpy").array(energy, dtype=float)),
     }
 
 
@@ -76,6 +74,7 @@ def gen_floor_fixtures() -> None:
 
 # ── _rms ───────────────────────────────────────────────────────────────────
 
+
 def rms_case(x) -> dict:
     return {
         "input": {"x": x},
@@ -100,18 +99,27 @@ def gen_rms_fixtures() -> None:
 
 # ── self_speaker ───────────────────────────────────────────────────────────
 
+
 def turn(speaker, start, end):
     return {"speaker": speaker, "start": start, "end": end}
 
 
 def speaker_case(turns, offsets, mic_energy, sys_energy) -> dict:
     import numpy as np
-    timeline = (np.array(offsets), np.array(mic_energy, dtype=float),
-                np.array(sys_energy, dtype=float))
+
+    timeline = (
+        np.array(offsets),
+        np.array(mic_energy, dtype=float),
+        np.array(sys_energy, dtype=float),
+    )
     label, secs = mod.self_speaker(turns, timeline)
     return {
-        "input": {"turns": turns, "offsets": offsets,
-                  "micEnergy": mic_energy, "sysEnergy": sys_energy},
+        "input": {
+            "turns": turns,
+            "offsets": offsets,
+            "micEnergy": mic_energy,
+            "sysEnergy": sys_energy,
+        },
         "expected": {"label": label, "secs": secs},
     }
 
@@ -122,36 +130,36 @@ def gen_self_speaker_fixtures() -> None:
 
     cases = [
         # empty turns
-        speaker_case([], offsets, [0.0]*160, [0.0]*160),
+        speaker_case([], offsets, [0.0] * 160, [0.0] * 160),
         # empty offsets
         speaker_case([turn("alice", 0, 5)], [], [], []),
         # one mic-only speaker (dominant)
         speaker_case(
             [turn("alice", 0, 5), turn("alice", 5, 10)],
             offsets,
-            [0.0]*10 + [0.001]*60 + [0.001]*60 + [0.0]*30,
-            [0.0]*160,  # sys always silent
+            [0.0] * 10 + [0.001] * 60 + [0.001] * 60 + [0.0] * 30,
+            [0.0] * 160,  # sys always silent
         ),
         # contested — two speakers with similar mic-only time
         speaker_case(
             [turn("alice", 0, 5), turn("bob", 5, 10)],
             offsets,
-            [0.0]*10 + [0.001]*50 + [0.001]*50 + [0.0]*50,
-            [0.0]*160,
+            [0.0] * 10 + [0.001] * 50 + [0.001] * 50 + [0.0] * 50,
+            [0.0] * 160,
         ),
         # system stream has speech → not mic-only
         speaker_case(
             [turn("alice", 0, 10)],
             offsets,
-            [0.001]*160,
-            [0.001]*160,  # system also active
+            [0.001] * 160,
+            [0.001] * 160,  # system also active
         ),
         # mic never active (all below floor)
         speaker_case(
             [turn("alice", 0, 10)],
             offsets,
-            [1e-10]*160,  # below speech floor
-            [1e-10]*160,
+            [1e-10] * 160,  # below speech floor
+            [1e-10] * 160,
         ),
     ]
     dump("attribution_self_speaker.json", cases)
@@ -159,14 +167,23 @@ def gen_self_speaker_fixtures() -> None:
 
 # ── recent_speech_ratio ────────────────────────────────────────────────────
 
+
 def ratio_case(offsets, mic_energy, sys_energy, window_secs) -> dict:
     import numpy as np
-    timeline = (np.array(offsets), np.array(mic_energy, dtype=float),
-                np.array(sys_energy, dtype=float))
+
+    timeline = (
+        np.array(offsets),
+        np.array(mic_energy, dtype=float),
+        np.array(sys_energy, dtype=float),
+    )
     result = mod.recent_speech_ratio(timeline, window_secs)
     return {
-        "input": {"offsets": offsets, "micEnergy": mic_energy,
-                  "sysEnergy": sys_energy, "windowSecs": window_secs},
+        "input": {
+            "offsets": offsets,
+            "micEnergy": mic_energy,
+            "sysEnergy": sys_energy,
+            "windowSecs": window_secs,
+        },
         "expected": result,
     }
 
@@ -178,40 +195,40 @@ def gen_speech_ratio_fixtures() -> None:
         # empty timeline
         ratio_case([], [], [], 1.0),
         # recording younger than window
-        ratio_case([0, 10], [0.0]*2, [0.0]*2, 10.0),
+        ratio_case([0, 10], [0.0] * 2, [0.0] * 2, 10.0),
         # window covers all — full speech
         ratio_case(
             offsets,
-            [0.001]*320,
-            [0.0]*320,
+            [0.001] * 320,
+            [0.0] * 320,
             10.0,
         ),
         # window covers all — no speech
         ratio_case(
             offsets,
-            [1e-10]*320,
-            [1e-10]*320,
+            [1e-10] * 320,
+            [1e-10] * 320,
             10.0,
         ),
         # partial window, mixed
         ratio_case(
             offsets,
-            [0.001]*200 + [1e-10]*120,
-            [0.0]*320,
+            [0.001] * 200 + [1e-10] * 120,
+            [0.0] * 320,
             10.0,
         ),
         # window at very end
         ratio_case(
             offsets,
-            [1e-10]*280 + [0.001]*40,
-            [0.0]*320,
+            [1e-10] * 280 + [0.001] * 40,
+            [0.0] * 320,
             1.0,
         ),
         # both streams active
         ratio_case(
             offsets,
-            [0.001]*160 + [1e-10]*160,
-            [0.001]*160 + [1e-10]*160,
+            [0.001] * 160 + [1e-10] * 160,
+            [0.001] * 160 + [1e-10] * 160,
             5.0,
         ),
     ]
@@ -220,12 +237,17 @@ def gen_speech_ratio_fixtures() -> None:
 
 # ── name_from_calendar ─────────────────────────────────────────────────────
 
+
 def name_from_calendar_with_user(segments, event, user_name: str) -> str | None:
     """name_from_calendar with a controlled user name (monkey-patches _looks_like_self)."""
     orig = mod._looks_like_self
+
     def patched(attendee: str) -> bool:
-        return orig(attendee) if user_name == os.environ.get("TRNSCRB_USER_NAME", "") \
+        return (
+            orig(attendee)
+            if user_name == os.environ.get("TRNSCRB_USER_NAME", "")
             else _looks_like_self_patched(attendee, user_name)
+        )
 
     def _looks_like_self_patched(attendee: str, user_name: str) -> bool:
         name = attendee.casefold()
@@ -246,72 +268,90 @@ def name_from_calendar_with_user(segments, event, user_name: str) -> str | None:
 def gen_name_from_calendar_fixtures() -> None:
     cases: list[dict] = [
         # no event
-        {"input": {"segments": [], "event": None, "userName": "Alice"},
-         "expected": {"renamed_name": None}},
+        {
+            "input": {"segments": [], "event": None, "userName": "Alice"},
+            "expected": {"renamed_name": None},
+        },
         # event with no attendees
-        {"input": {"segments": [], "event": {"attendees": []}, "userName": "Alice"},
-         "expected": {"renamed_name": None}},
+        {
+            "input": {"segments": [], "event": {"attendees": []}, "userName": "Alice"},
+            "expected": {"renamed_name": None},
+        },
         # one other attendee, some Them segments
-        {"input": {
-            "segments": [
-                {"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"},
-                {"start": 1.0, "end": 2.0, "speaker": "Me", "text": "hi"},
-                {"start": 2.0, "end": 3.0, "speaker": "Them", "text": "bye"},
-            ],
-            "event": {"attendees": ["Alice", "Bob"]},
-            "userName": "Alice",
+        {
+            "input": {
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"},
+                    {"start": 1.0, "end": 2.0, "speaker": "Me", "text": "hi"},
+                    {"start": 2.0, "end": 3.0, "speaker": "Them", "text": "bye"},
+                ],
+                "event": {"attendees": ["Alice", "Bob"]},
+                "userName": "Alice",
+            },
+            "expected": {
+                "renamed_name": "Bob",
+                "segments_after": [
+                    {"start": 0.0, "end": 1.0, "speaker": "Bob", "text": "hello"},
+                    {"start": 1.0, "end": 2.0, "speaker": "Me", "text": "hi"},
+                    {"start": 2.0, "end": 3.0, "speaker": "Bob", "text": "bye"},
+                ],
+            },
         },
-         "expected": {"renamed_name": "Bob",
-                      "segments_after": [
-                          {"start": 0.0, "end": 1.0, "speaker": "Bob", "text": "hello"},
-                          {"start": 1.0, "end": 2.0, "speaker": "Me", "text": "hi"},
-                          {"start": 2.0, "end": 3.0, "speaker": "Bob", "text": "bye"},
-                      ]}},
         # no Them segments → nothing renamed
-        {"input": {
-            "segments": [
-                {"start": 0.0, "end": 1.0, "speaker": "Me", "text": "hi"},
-            ],
-            "event": {"attendees": ["Alice", "Bob"]},
-            "userName": "Alice",
+        {
+            "input": {
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "speaker": "Me", "text": "hi"},
+                ],
+                "event": {"attendees": ["Alice", "Bob"]},
+                "userName": "Alice",
+            },
+            "expected": {"renamed_name": None},
         },
-         "expected": {"renamed_name": None}},
         # two others (ambiguous)
-        {"input": {
-            "segments": [
-                {"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"},
-            ],
-            "event": {"attendees": ["Alice", "Bob", "Charlie"]},
-            "userName": "Alice",
+        {
+            "input": {
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"},
+                ],
+                "event": {"attendees": ["Alice", "Bob", "Charlie"]},
+                "userName": "Alice",
+            },
+            "expected": {"renamed_name": None},
         },
-         "expected": {"renamed_name": None}},
         # self in attendees
-        {"input": {
-            "segments": [
-                {"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"},
-            ],
-            "event": {"attendees": ["Alice"]},
-            "userName": "Alice",
+        {
+            "input": {
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"},
+                ],
+                "event": {"attendees": ["Alice"]},
+                "userName": "Alice",
+            },
+            "expected": {"renamed_name": None},
         },
-         "expected": {"renamed_name": None}},
         # diarizer placeholders get renamed to "Them" replacement
-        {"input": {
-            "segments": [
-                {"start": 0.0, "end": 1.0, "speaker": None, "text": "hello"},
-                {"start": 1.0, "end": 2.0, "speaker": "", "text": "hi"},
-                {"start": 2.0, "end": 3.0, "speaker": "Unknown", "text": "bye"},
-                {"start": 3.0, "end": 4.0, "speaker": "Them", "text": "test"},
-            ],
-            "event": {"attendees": ["Alice", "Bob"]},
-            "userName": "Alice",
+        {
+            "input": {
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "speaker": None, "text": "hello"},
+                    {"start": 1.0, "end": 2.0, "speaker": "", "text": "hi"},
+                    {"start": 2.0, "end": 3.0, "speaker": "Unknown", "text": "bye"},
+                    {"start": 3.0, "end": 4.0, "speaker": "Them", "text": "test"},
+                ],
+                "event": {"attendees": ["Alice", "Bob"]},
+                "userName": "Alice",
+            },
+            "expected": {
+                "renamed_name": "Bob",
+                "segments_after": [
+                    {"start": 0.0, "end": 1.0, "speaker": "Bob", "text": "hello"},
+                    {"start": 1.0, "end": 2.0, "speaker": "Bob", "text": "hi"},
+                    {"start": 2.0, "end": 3.0, "speaker": "Bob", "text": "bye"},
+                    {"start": 3.0, "end": 4.0, "speaker": "Bob", "text": "test"},
+                ],
+            },
         },
-         "expected": {"renamed_name": "Bob",
-                      "segments_after": [
-                          {"start": 0.0, "end": 1.0, "speaker": "Bob", "text": "hello"},
-                          {"start": 1.0, "end": 2.0, "speaker": "Bob", "text": "hi"},
-                          {"start": 2.0, "end": 3.0, "speaker": "Bob", "text": "bye"},
-                          {"start": 3.0, "end": 4.0, "speaker": "Bob", "text": "test"},
-                      ]}},
     ]
 
     # Run through Python to get actual output
@@ -319,7 +359,8 @@ def gen_name_from_calendar_fixtures() -> None:
     for c in cases:
         segments = [dict(s) for s in c["input"]["segments"]]
         renamed = name_from_calendar_with_user(
-            segments, c["input"]["event"], c["input"]["userName"])
+            segments, c["input"]["event"], c["input"]["userName"]
+        )
         result = {
             "input": c["input"],
             "expected": {
@@ -332,6 +373,7 @@ def gen_name_from_calendar_fixtures() -> None:
 
 
 # ── _looks_like_self (with explicit userName) ──────────────────────────────
+
 
 def looks_like_self_patched(attendee: str, user_name: str) -> bool:
     """Pure version of _looks_like_self for fixture testing."""
@@ -377,14 +419,23 @@ def gen_looks_like_self_fixtures() -> None:
 
 # ── label_segments ─────────────────────────────────────────────────────────
 
+
 def label_case(segments, offsets, mic_energy, sys_energy) -> dict:
     import numpy as np
-    timeline = (np.array(offsets), np.array(mic_energy, dtype=float),
-                np.array(sys_energy, dtype=float))
+
+    timeline = (
+        np.array(offsets),
+        np.array(mic_energy, dtype=float),
+        np.array(sys_energy, dtype=float),
+    )
     result = mod.label_segments([dict(s) for s in segments], timeline)
     return {
-        "input": {"segments": segments, "offsets": offsets,
-                  "micEnergy": mic_energy, "sysEnergy": sys_energy},
+        "input": {
+            "segments": segments,
+            "offsets": offsets,
+            "micEnergy": mic_energy,
+            "sysEnergy": sys_energy,
+        },
         "expected": {"segments_after": result},
     }
 
@@ -394,37 +445,36 @@ def gen_label_segments_fixtures() -> None:
 
     cases = [
         # empty segments
-        label_case([], offsets, [0.0]*80, [0.0]*80),
+        label_case([], offsets, [0.0] * 80, [0.0] * 80),
         # empty timeline
-        label_case([{"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"}],
-                   [], [], []),
+        label_case([{"start": 0.0, "end": 1.0, "speaker": "Them", "text": "hello"}], [], [], []),
         # system stream active → "Them"
         label_case(
             [{"start": 0.0, "end": 2.0, "speaker": "Unknown", "text": "other"}],
             offsets,
-            [1e-10]*80,
-            [0.001]*80,
+            [1e-10] * 80,
+            [0.001] * 80,
         ),
         # mic only active → "Me"
         label_case(
             [{"start": 0.0, "end": 2.0, "speaker": "Unknown", "text": "me"}],
             offsets,
-            [0.001]*80,
-            [1e-10]*80,
+            [0.001] * 80,
+            [1e-10] * 80,
         ),
         # both active → "Them" (system is authoritative)
         label_case(
             [{"start": 0.0, "end": 2.0, "speaker": None, "text": "both"}],
             offsets,
-            [0.001]*80,
-            [0.001]*80,
+            [0.001] * 80,
+            [0.001] * 80,
         ),
         # both silent → unchanged
         label_case(
             [{"start": 0.0, "end": 2.0, "speaker": "Them", "text": "silent"}],
             offsets,
-            [1e-10]*80,
-            [1e-10]*80,
+            [1e-10] * 80,
+            [1e-10] * 80,
         ),
         # multi-segment with mixed
         label_case(
@@ -435,15 +485,15 @@ def gen_label_segments_fixtures() -> None:
                 {"start": 3.0, "end": 4.0, "speaker": "Unknown", "text": "silent"},
             ],
             offsets,
-            [0.001]*20 + [1e-10]*60,
-            [0.001]*20 + [1e-10]*60,
+            [0.001] * 20 + [1e-10] * 60,
+            [0.001] * 20 + [1e-10] * 60,
         ),
         # diarizer placeholder "Them" stays "Them" (already correct)
         label_case(
             [{"start": 0.0, "end": 2.0, "speaker": "Them", "text": "already"}],
             offsets,
-            [1e-10]*80,
-            [0.001]*80,
+            [1e-10] * 80,
+            [0.001] * 80,
         ),
     ]
     dump("attribution_label_segments.json", cases)

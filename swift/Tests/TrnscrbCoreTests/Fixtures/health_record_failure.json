@@ -2,11 +2,11 @@
   "entry": {
     "ok": false,
     "detail": "model not found",
-    "at": "2026-12-05T20:24:10",
+    "at": "2025-06-15T14:30:00",
     "meeting": "meeting_1",
     "runs": 1,
     "failures": 1,
     "last_ok_at": "",
-    "failing_since": "2026-12-05T20:24:10"
+    "failing_since": "2025-06-15T14:30:00"
   }
 }

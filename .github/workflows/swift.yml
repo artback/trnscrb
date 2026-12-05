@@ -8,7 +8,9 @@ on:
 
 jobs:
   core-linux:
-    runs-on: ubuntu-latest
+    # setup-swift@v2 doesn't support the ubuntu-latest (26.04) image;
+    # pin the last supported LTS.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: swift-actions/setup-swift@v2

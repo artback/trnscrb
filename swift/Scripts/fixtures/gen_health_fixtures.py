@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
-
-import sys
 
 # Before importing trnscrb: point HOME at a fresh tempdir.
 TMPDIR = tempfile.mkdtemp()
@@ -27,16 +26,12 @@ sys.path.insert(0, str(WORKTREE))
 
 from trnscrb.health import (  # noqa: E402
     APP_START,
-    CRASH_LOOP_STARTS,
-    CRASH_LOOP_WINDOW_SECS,
     DIARIZATION,
-    HEALTHY_UPTIME_SECS,
     LABELS,
     RUN_NOUNS,
     TRANSCRIPTION,
     VOICE_ENROLMENT,
     clear,
-    clear_starts,
     describe,
     get,
     load,
@@ -67,6 +62,16 @@ def fake_iso(d: datetime) -> str:
 
 
 def main() -> None:
+    # Freeze the wall clock for the whole run: record_* and describe()
+    # embed the record timestamp, and wall-clock fixtures would drift on
+    # every regeneration (CI fixture-drift job).
+    with mock.patch("trnscrb.health.datetime") as mock_dt:
+        mock_dt.now = mock.Mock(return_value=now())
+        mock_dt.fromisoformat = datetime.fromisoformat
+        _main()
+
+
+def _main() -> None:
     # ------------------------------------------------------- empty store round-trip
     # Fresh store should be empty
     _reset()
@@ -106,12 +111,15 @@ def main() -> None:
     record_failure(DIARIZATION, Exception("still failing"), "meeting_5")
     d_multi = describe(DIARIZATION)
 
-    dump("health_describe.json", {
-        "never_run": d_never,
-        "after_ok": d_ok,
-        "after_failure": d_fail,
-        "multi_failure": d_multi,
-    })
+    dump(
+        "health_describe.json",
+        {
+            "never_run": d_never,
+            "after_ok": d_ok,
+            "after_failure": d_fail,
+            "multi_failure": d_multi,
+        },
+    )
 
     # ------------------------------------------------------- should_notify matrix
     notify_cases = [
@@ -129,10 +137,12 @@ def main() -> None:
     ]
     notify_results = []
     for case in notify_cases:
-        notify_results.append({
-            "input": case,
-            "should_notify": should_notify(case),
-        })
+        notify_results.append(
+            {
+                "input": case,
+                "should_notify": should_notify(case),
+            }
+        )
     dump("health_should_notify.json", notify_results)
 
     # ------------------------------------------------------- note_start
