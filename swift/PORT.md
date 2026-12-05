@@ -15,6 +15,8 @@ left, and how the cutover happens.
 | `analytics.py` | `Analytics.swift` | Done. Talk-time (stable-sort tie-break), capture health, header formatting. |
 | `storage.py` (formatting) | `Transcript.swift` | Done. Header layout, `=` × 60 separator, `⭐` star lines, `MM:SS` (int truncation), `3m05s`/`2h07m` durations, filler-word regex + cleanup pipeline, two-pass stutter collapse, `⚠︎` (U+26A0 + U+FE0E) and `·` (U+00B7) exact. |
 | — | `JSONValue.swift` | JSON tree model used by settings/state files (on-disk stays plain JSON). |
+| CPython `difflib` | `Difflib.swift` | Done. `SequenceMatcher` with the autojunk popular-element heuristic (200+/`count/100+1`), `get_opcodes`, `ratio`/`quick_ratio`/`real_quick_ratio`, `get_close_matches` with the `heapq.nlargest` tie-breaks (n=1 `max()` vs heap path) — pinned by 48 fixture cases generated from CPython. |
+| ASR/ONNX FFI | `Transcriber.swift` | Interface layer done. `TranscriberBackend` protocol, `CT2Transcriber` (C facade: timestamped segments + detected language + initial-prompt hotword biasing), `ONNXEmbedder`, `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
 
 Correctness is pinned by golden fixtures: `Scripts/gen_fixtures.py` runs the
 real Python functions over a curated corpus (filler/stutter edge cases,
@@ -24,8 +26,16 @@ ties, retention cases) and the Swift tests assert byte equality.
 ## Stubs
 
 - `TrnscrbCT2` — C facade (`include/ct2_shim.h`, `ct2_shim.c`) defining the
-  CTranslate2 contract. Compiles standalone; the real `libctranslate2` link
-  lands with the transcriber batch.
+  CTranslate2 contract: load (cpu/coreml/cuda), transcribe (beam, language,
+  initial-prompt hotwords) → timestamped segments + detected language.
+  Stub reports "not built"; `ct2_shim_real.cpp` (links libctranslate2)
+  lands with the release build.
+- `TrnscrbONNX` — C facade (`include/onnx_shim.h`, `onnx_shim.c`) for the
+  ONNX Runtime embedding backend: tokenized-input contract (int64
+  input_ids + int32 attention_mask → float vectors). Stub reports "not
+  built"; the real implementation dlopen()s libonnxruntime and walks the
+  OrtApi table (no link-time dependency, keeps CI green everywhere).
+  Tokenization strategy is decided with the ONNX export batch.
 - `TrnscrbApp/main.swift` — executable entry point. The macOS menu bar,
   PTT tap, AX paste, and ScreenCaptureKit work lands here, `#if os(macOS)`
   and compile-only on the user's Mac.
@@ -34,9 +44,16 @@ ties, retention cases) and the Swift tests assert byte equality.
 
 **Batch A — portable logic** (no inference, no OS surface):
 `glossary.py`, `titles.py`, `meet.py`, `obsidian.py`, `action_items.py`,
-`search.py`, `backlog.py`, `attribution.py`, `calendar_integration.py`,
-`catalog.py`, `echo.py`, `health.py`, `rollout.py`, `single_instance.py`,
-`voiceprints.py`.
+`search.py` (keyword side; vector side = ONNX FFI), `backlog.py`
+(`finalize_wav_header` + orchestration behind `TranscriberBackend`),
+`attribution.py`, `catalog.py`, `echo.py`, `health.py`,
+`single_instance.py`, `voiceprints.py` (store + math; embeddings arrive
+from the diarizer FFI). `calendar_integration.py` and `rollout.py` are OS
+surface (subprocess/osascript/self-update) and move to Batch C.
+
+Ported in parallel worktrees with per-module golden fixtures (see
+`BATCH-A.md` for the porter contract); each lands as its own commit and
+updates this table.
 
 **Batch B — inference FFI:**
 - `transcriber.py` → CTranslate2 C API through `TrnscrbCT2` (same engine as
