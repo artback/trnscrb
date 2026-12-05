@@ -1,0 +1,14 @@
+{
+  "raw": "Meeting: Test Meeting\nDate:    2026-08-10 14:00\nDuration: 00:30\n\n============================================================\n\n[Anna]\n  00:00  Good morning everyone\n  00:05  Let's start the meeting\n[Jonathan]\n  00:10  I have a few points to share\n",
+  "blocks": [
+    {
+      "speaker": "Anna",
+      "text": "Good morning everyone Let's start the meeting"
+    },
+    {
+      "speaker": "Jonathan",
+      "text": "I have a few points to share"
+    }
+  ],
+  "count": 2
+}

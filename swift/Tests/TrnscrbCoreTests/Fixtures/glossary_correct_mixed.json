@@ -1,0 +1,19 @@
+{
+  "text": "the high vnet cluster needs kubernets management",
+  "entries": [
+    {
+      "term": "Hivenet",
+      "aliases": [
+        "high vnet",
+        "hive net"
+      ]
+    },
+    {
+      "term": "Kubernetes",
+      "aliases": [
+        "kubernets"
+      ]
+    }
+  ],
+  "result": "the Hivenet cluster needs Kubernetes management"
+}

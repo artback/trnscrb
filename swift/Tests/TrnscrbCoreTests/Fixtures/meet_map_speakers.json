@@ -1,0 +1,27 @@
+{
+  "raw_ours": [
+    {
+      "speaker": "Unknown",
+      "text": "the policloud cluster is running on kubernetes and we need to update the configuration for the next deployment"
+    },
+    {
+      "speaker": "Unknown2",
+      "text": "I'll handle the documentation updates for the team"
+    }
+  ],
+  "raw_theirs": [
+    {
+      "speaker": "Jonathan Artback",
+      "text": "the policloud cluster is running on kubernetes"
+    },
+    {
+      "speaker": "Jonathan Artback",
+      "text": "we need to update the configuration for the next deployment"
+    },
+    {
+      "speaker": "Anna Schmidt",
+      "text": "I'll handle the documentation updates"
+    }
+  ],
+  "mapping": {}
+}

@@ -1,0 +1,15 @@
+{
+  "raw_ours": [
+    {
+      "speaker": "Unknown",
+      "text": "the meeting is great"
+    }
+  ],
+  "raw_theirs": [
+    {
+      "speaker": "Jonathan",
+      "text": "the meeting is wonderful"
+    }
+  ],
+  "candidates": []
+}

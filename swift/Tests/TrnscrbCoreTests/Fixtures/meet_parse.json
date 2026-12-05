@@ -1,0 +1,30 @@
+{
+  "raw": "Google Meet Transcript\n\nMeeting: Polycloud Redesign Review\nDate: 2026-08-10\nAttendees: Anna Schmidt, Jonathan Artback, Maria Chen\n\nAnna Schmidt: good morning everyone thanks for joining\n  today we're discussing the poly cloud architecture\n  let me walk through the main points\nJonathan Artback: thanks Anna I've been looking at the\n  Kubernetes deployments and they seem to be working well\n  the policloud integration is the main blocker right now\nMaria Chen: yes I agree the policloud issue needs to be\n  resolved before we can proceed with the migration plan\nAnna Schmidt: so the action items are: fix the policloud\n  networking and update the documentation by Friday\nJonathan Artback: I can take care of the networking\n  configuration for the policloud service\n  Let me check with the team about the timeline\nMaria Chen: I'll handle the documentation updates\n",
+  "turns": [
+    {
+      "speaker": "Anna Schmidt",
+      "text": "good morning everyone thanks for joining today we're discussing the poly cloud architecture let me walk through the main points"
+    },
+    {
+      "speaker": "Jonathan Artback",
+      "text": "thanks Anna I've been looking at the Kubernetes deployments and they seem to be working well the policloud integration is the main blocker right now"
+    },
+    {
+      "speaker": "Maria Chen",
+      "text": "yes I agree the policloud issue needs to be resolved before we can proceed with the migration plan"
+    },
+    {
+      "speaker": "Anna Schmidt",
+      "text": "so the action items are: fix the policloud networking and update the documentation by Friday"
+    },
+    {
+      "speaker": "Jonathan Artback",
+      "text": "I can take care of the networking configuration for the policloud service Let me check with the team about the timeline"
+    },
+    {
+      "speaker": "Maria Chen",
+      "text": "I'll handle the documentation updates"
+    }
+  ],
+  "count": 6
+}

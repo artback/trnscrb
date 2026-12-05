@@ -1,0 +1,15 @@
+{
+  "raw_ours": [
+    {
+      "speaker": "Unknown",
+      "text": "policloud architecture review"
+    }
+  ],
+  "raw_theirs": [
+    {
+      "speaker": "Jonathan",
+      "text": "poly cloud architecture review"
+    }
+  ],
+  "candidates": []
+}

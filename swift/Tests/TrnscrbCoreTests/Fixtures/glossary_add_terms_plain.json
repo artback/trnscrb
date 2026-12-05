@@ -1,0 +1,12 @@
+{
+  "updated": [
+    {
+      "term": "TermOne",
+      "aliases": []
+    },
+    {
+      "term": "TermTwo",
+      "aliases": []
+    }
+  ]
+}

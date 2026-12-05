@@ -1,0 +1,22 @@
+{
+  "raw": "Jonathan Artback: let's start\nAnna Schmidt: ok sure\nJonathan Artback: the cluster is running fine\n  we just need to update the config\n  for the next deployment\nMaria Chen: got it I'll review it today\n",
+  "turns": [
+    {
+      "speaker": "Jonathan Artback",
+      "text": "let's start"
+    },
+    {
+      "speaker": "Anna Schmidt",
+      "text": "ok sure"
+    },
+    {
+      "speaker": "Jonathan Artback",
+      "text": "the cluster is running fine we just need to update the config for the next deployment"
+    },
+    {
+      "speaker": "Maria Chen",
+      "text": "got it I'll review it today"
+    }
+  ],
+  "count": 4
+}
