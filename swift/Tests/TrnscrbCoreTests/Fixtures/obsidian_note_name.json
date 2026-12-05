@@ -1,0 +1,74 @@
+[
+  {
+    "input": {
+      "meeting_name": "Alpha Team standup",
+      "started_at": "2026-01-15"
+    },
+    "expected": {
+      "note_name": "2026-01-15 Alpha Team standup"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Team/Review & Billing",
+      "started_at": "2026-03-01"
+    },
+    "expected": {
+      "note_name": "2026-03-01 Team-Review & Billing"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "Meeting: \"special\" chars",
+      "started_at": "2026-06-10"
+    },
+    "expected": {
+      "note_name": "2026-06-10 Meeting- -special- chars"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "<>weird<> name[]",
+      "started_at": "2026-09-20"
+    },
+    "expected": {
+      "note_name": "2026-09-20 --weird-- name--"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "|pipe|test",
+      "started_at": "2026-11-05"
+    },
+    "expected": {
+      "note_name": "2026-11-05 -pipe-test"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "^caret#hash",
+      "started_at": "2026-12-01"
+    },
+    "expected": {
+      "note_name": "2026-12-01 -caret-hash"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "",
+      "started_at": "2026-01-01"
+    },
+    "expected": {
+      "note_name": "2026-01-01 meeting"
+    }
+  },
+  {
+    "input": {
+      "meeting_name": "   ",
+      "started_at": "2026-01-01"
+    },
+    "expected": {
+      "note_name": "2026-01-01 meeting"
+    }
+  }
+]

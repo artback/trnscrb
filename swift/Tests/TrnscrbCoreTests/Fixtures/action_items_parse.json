@@ -1,0 +1,133 @@
+[
+  {
+    "input": {
+      "enrichment": "ACTION ITEMS:\n- Submit the billing dashboard PR (owner: Me)\n- Update the GPU-operator config for new nodes (owner: Alice)\n- Review the Kubernetes migration plan (owner: Me)\n- Check FluxCD deployment status (owner: Me)\n- Sync with JIRA ticket COMP-3888 (owner: Me)\n- Follow up on https://github.com/hivenet/hive-compute-infra/pull/123 (owner: Me)\n",
+      "user_name": "Me"
+    },
+    "expected": {
+      "items": [
+        {
+          "text": "Submit the billing dashboard PR",
+          "owner": "Me",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "Review the Kubernetes migration plan",
+          "owner": "Me",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "Check FluxCD deployment status",
+          "owner": "Me",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "Sync with JIRA ticket COMP-3888",
+          "owner": "Me",
+          "jira": [
+            "COMP-3888"
+          ],
+          "github": []
+        },
+        {
+          "text": "Follow up on https://github.com/hivenet/hive-compute-infra/pull/123",
+          "owner": "Me",
+          "jira": [],
+          "github": [
+            "https://github.com/hivenet/hive-compute-infra/pull/123"
+          ]
+        }
+      ],
+      "count": 5
+    }
+  },
+  {
+    "input": {
+      "enrichment": "ACTION ITEMS:\n- Prepare the standup slides (owner: Me)\n- Review the onboarding flow (owner: Bob)\n- Update user_name setting (owner: me)\n- Nothing assigned yet (owner: Unknown)\n- TBD item (owner: tbd)\n",
+      "user_name": "Me"
+    },
+    "expected": {
+      "items": [
+        {
+          "text": "Prepare the standup slides",
+          "owner": "Me",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "Update user_name setting",
+          "owner": "me",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "Nothing assigned yet",
+          "owner": "Unknown",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "TBD item",
+          "owner": "tbd",
+          "jira": [],
+          "github": []
+        }
+      ],
+      "count": 4
+    }
+  },
+  {
+    "input": {
+      "enrichment": "ACTION ITEMS:\n- valid item here\n-  (empty owner)\nno bullet point here\n",
+      "user_name": "Me"
+    },
+    "expected": {
+      "items": [
+        {
+          "text": "valid item here",
+          "owner": "",
+          "jira": [],
+          "github": []
+        },
+        {
+          "text": "(empty owner)",
+          "owner": "",
+          "jira": [],
+          "github": []
+        }
+      ],
+      "count": 2
+    }
+  },
+  {
+    "input": {
+      "enrichment": "ACTION ITEMS:\n- Fix COMP-3888 and COMP-4001 by EOD (owner: Me)\n- Check https://github.com/hivenet/hive-compute-infra/pull/999 (owner: Me)\n",
+      "user_name": "Me"
+    },
+    "expected": {
+      "items": [
+        {
+          "text": "Fix COMP-3888 and COMP-4001 by EOD",
+          "owner": "Me",
+          "jira": [
+            "COMP-3888",
+            "COMP-4001"
+          ],
+          "github": []
+        },
+        {
+          "text": "Check https://github.com/hivenet/hive-compute-infra/pull/999",
+          "owner": "Me",
+          "jira": [],
+          "github": [
+            "https://github.com/hivenet/hive-compute-infra/pull/999"
+          ]
+        }
+      ],
+      "count": 2
+    }
+  }
+]
