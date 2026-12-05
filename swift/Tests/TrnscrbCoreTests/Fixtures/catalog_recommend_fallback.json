@@ -1,0 +1,9 @@
+[
+  {
+    "entry_id": "whisper-tiny",
+    "backend": "whisper",
+    "model": "Systran/faster-whisper-tiny",
+    "model_size": "tiny",
+    "reason": "nothing else fits this machine; whisper tiny is the smallest that runs"
+  }
+]

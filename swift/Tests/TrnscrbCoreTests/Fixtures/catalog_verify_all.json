@@ -1,0 +1,80 @@
+[
+  {
+    "id": "parakeet-tdt-0.6b-v3",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected mlx-community/parakeet-tdt-0.6b-v3)"
+  },
+  {
+    "id": "qwen3-asr-0.6b",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Qwen/Qwen3-ASR-0.6B)"
+  },
+  {
+    "id": "qwen3-asr-1.7b",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Qwen/Qwen3-ASR-1.7B)"
+  },
+  {
+    "id": "whisper-tiny",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Systran/faster-whisper-tiny)"
+  },
+  {
+    "id": "whisper-base",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Systran/faster-whisper-base)"
+  },
+  {
+    "id": "whisper-small",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Systran/faster-whisper-small)"
+  },
+  {
+    "id": "whisper-medium",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Systran/faster-whisper-medium)"
+  },
+  {
+    "id": "whisper-turbo",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected mobiuslabsgmbh/faster-whisper-large-v3-turbo)"
+  },
+  {
+    "id": "whisper-large-v3",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected Systran/faster-whisper-large-v3)"
+  },
+  {
+    "id": "voxtral-mini-3b",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected mistralai/Voxtral-Mini-3B-2507)"
+  },
+  {
+    "id": "pyannote-community-1",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected pyannote/speaker-diarization-community-1)"
+  },
+  {
+    "id": "pyannote-3.1",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected pyannote/speaker-diarization-3.1)"
+  },
+  {
+    "id": "all-minilm-l6-v2",
+    "status": "missing",
+    "size_bytes": 0,
+    "detail": "not downloaded (expected sentence-transformers/all-MiniLM-L6-v2)"
+  }
+]

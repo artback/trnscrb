@@ -1,0 +1,54 @@
+[
+  {
+    "entry_id": "parakeet-tdt-0.6b-v3",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "qwen3-asr-0.6b",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "qwen3-asr-1.7b",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "whisper-tiny",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "whisper-base",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "whisper-small",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "whisper-medium",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "whisper-turbo",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "whisper-large-v3",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "voxtral-mini-3b",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "pyannote-community-1",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "pyannote-3.1",
+    "size_bytes": 0
+  },
+  {
+    "entry_id": "all-minilm-l6-v2",
+    "size_bytes": 0
+  }
+]

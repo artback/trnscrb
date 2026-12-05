@@ -1,0 +1,6 @@
+{
+  "never_run": "never run",
+  "after_ok": "ok (last ran 2026-12-05 20:24)",
+  "after_failure": "failing since 2026-12-05 (1 meeting): pipeline crash",
+  "multi_failure": "failing since 2026-12-05 (2 meetings): still failing"
+}

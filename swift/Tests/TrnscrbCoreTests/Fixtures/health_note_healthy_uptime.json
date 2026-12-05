@@ -1,0 +1,28 @@
+{
+  "store": {
+    "version": 1,
+    "components": {
+      "app_start": {
+        "ok": true,
+        "detail": "up 5 minutes without incident",
+        "at": "2025-06-15T14:30:00",
+        "meeting": "",
+        "runs": 1,
+        "failures": 0,
+        "failing_since": "",
+        "last_ok_at": "2025-06-15T14:30:00"
+      }
+    },
+    "starts": []
+  },
+  "app_start": {
+    "ok": true,
+    "detail": "up 5 minutes without incident",
+    "at": "2025-06-15T14:30:00",
+    "meeting": "",
+    "runs": 1,
+    "failures": 0,
+    "failing_since": "",
+    "last_ok_at": "2025-06-15T14:30:00"
+  }
+}

@@ -1,0 +1,48 @@
+[
+  {
+    "name": "zero_audio",
+    "data_size": 0,
+    "frames_recovered": null,
+    "header_hex": "524946462400000057415645666d74201000000001000100803e0000007d0000020010006461746100000000",
+    "header": {
+      "riff": "RIFF",
+      "file_size": 36,
+      "data_size": 1635017060
+    }
+  },
+  {
+    "name": "small_audio",
+    "data_size": 1000,
+    "file_size": 1044,
+    "frames_recovered": null,
+    "header_hex": "524946460c04000057415645666d74201000000001000100803e0000007d00000200100064617461e8030000",
+    "header": {
+      "riff": "RIFF",
+      "file_size": 1036,
+      "data_size": 1635017060
+    }
+  },
+  {
+    "name": "one_second",
+    "data_size": 16000,
+    "file_size": 16044,
+    "frames_recovered": null,
+    "header_hex": "52494646a43e000057415645666d74201000000001000100803e0000007d00000200100064617461803e0000",
+    "header": {
+      "riff": "RIFF",
+      "file_size": 16036,
+      "data_size": 1635017060
+    }
+  },
+  {
+    "name": "already_valid",
+    "data_size": 500,
+    "frames_recovered": null
+  },
+  {
+    "name": "idempotent",
+    "data_size": 1000,
+    "frames_recovered": null,
+    "header_hex": "524946460c04000057415645666d74201000000001000100803e0000007d00000200100064617461e8030000"
+  }
+]

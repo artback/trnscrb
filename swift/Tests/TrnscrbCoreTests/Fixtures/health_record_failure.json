@@ -1,0 +1,12 @@
+{
+  "entry": {
+    "ok": false,
+    "detail": "model not found",
+    "at": "2026-12-05T20:24:10",
+    "meeting": "meeting_1",
+    "runs": 1,
+    "failures": 1,
+    "last_ok_at": "",
+    "failing_since": "2026-12-05T20:24:10"
+  }
+}

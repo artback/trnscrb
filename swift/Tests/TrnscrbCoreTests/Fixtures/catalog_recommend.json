@@ -1,0 +1,129 @@
+[
+  {
+    "facts": {
+      "apple_silicon": true,
+      "ram_gb": 8.0
+    },
+    "result": {
+      "entry_id": "parakeet-tdt-0.6b-v3",
+      "backend": "parakeet",
+      "model": "mlx-community/parakeet-tdt-0.6b-v3",
+      "model_size": null,
+      "reason": "best quality that fits this machine (Apple Silicon, 8 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": true,
+      "ram_gb": 16.0
+    },
+    "result": {
+      "entry_id": "parakeet-tdt-0.6b-v3",
+      "backend": "parakeet",
+      "model": "mlx-community/parakeet-tdt-0.6b-v3",
+      "model_size": null,
+      "reason": "best quality that fits this machine (Apple Silicon, 16 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": true,
+      "ram_gb": 32.0
+    },
+    "result": {
+      "entry_id": "parakeet-tdt-0.6b-v3",
+      "backend": "parakeet",
+      "model": "mlx-community/parakeet-tdt-0.6b-v3",
+      "model_size": null,
+      "reason": "best quality that fits this machine (Apple Silicon, 32 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": false,
+      "ram_gb": 4.0
+    },
+    "result": {
+      "entry_id": "whisper-small",
+      "backend": "whisper",
+      "model": "Systran/faster-whisper-small",
+      "model_size": "small",
+      "reason": "best quality that fits this machine (Intel, 4 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": false,
+      "ram_gb": 8.0
+    },
+    "result": {
+      "entry_id": "whisper-turbo",
+      "backend": "whisper",
+      "model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "model_size": "turbo",
+      "reason": "best quality that fits this machine (Intel, 8 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": false,
+      "ram_gb": 16.0
+    },
+    "result": {
+      "entry_id": "whisper-turbo",
+      "backend": "whisper",
+      "model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "model_size": "turbo",
+      "reason": "best quality that fits this machine (Intel, 16 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": false,
+      "ram_gb": 64.0
+    },
+    "result": {
+      "entry_id": "whisper-turbo",
+      "backend": "whisper",
+      "model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "model_size": "turbo",
+      "reason": "best quality that fits this machine (Intel, 64 GB RAM)"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": false,
+      "ram_gb": 2.0
+    },
+    "result": {
+      "entry_id": "whisper-tiny",
+      "backend": "whisper",
+      "model": "Systran/faster-whisper-tiny",
+      "model_size": "tiny",
+      "reason": "nothing else fits this machine; whisper tiny is the smallest that runs"
+    }
+  },
+  {
+    "facts": {
+      "apple_silicon": true,
+      "ram_gb": 6.0
+    },
+    "result": {
+      "entry_id": "whisper-small",
+      "backend": "whisper",
+      "model": "Systran/faster-whisper-small",
+      "model_size": "small",
+      "reason": "best quality that fits this machine (Apple Silicon, 6 GB RAM)"
+    }
+  },
+  {
+    "facts": null,
+    "result": {
+      "entry_id": "whisper-turbo",
+      "backend": "whisper",
+      "model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "model_size": "turbo",
+      "reason": "best quality that fits this machine (Intel, 30 GB RAM)"
+    }
+  }
+]

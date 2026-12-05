@@ -1,0 +1,28 @@
+[
+  {
+    "component": "diarization",
+    "entry": {
+      "ok": false,
+      "detail": "transcription failed",
+      "at": "2026-12-05T20:24:10",
+      "meeting": "meeting_3",
+      "runs": 2,
+      "failures": 1,
+      "failing_since": "2026-12-05T20:24:10",
+      "last_ok_at": "2026-12-05T20:24:10"
+    }
+  },
+  {
+    "component": "voice_enrolment",
+    "entry": {
+      "ok": false,
+      "detail": "enrol failed",
+      "at": "2026-12-05T20:24:10",
+      "meeting": "meeting_2",
+      "runs": 1,
+      "failures": 1,
+      "last_ok_at": "",
+      "failing_since": "2026-12-05T20:24:10"
+    }
+  }
+]

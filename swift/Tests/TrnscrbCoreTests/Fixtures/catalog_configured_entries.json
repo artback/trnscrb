@@ -1,0 +1,344 @@
+[
+  {
+    "settings": {
+      "transcription_backend": "auto",
+      "model_size": "small"
+    },
+    "entries": [
+      {
+        "id": "parakeet-tdt-0.6b-v3",
+        "backend": "parakeet",
+        "source": "mlx-community/parakeet-tdt-0.6b-v3",
+        "approx_size_gb": 2.5,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 10,
+        "notes": "best for English meetings; word timings feed the speaker labelling"
+      },
+      {
+        "id": "qwen3-asr-0.6b",
+        "backend": "qwen3",
+        "source": "Qwen/Qwen3-ASR-0.6B",
+        "approx_size_gb": 1.9,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 9,
+        "notes": "multilingual; the auto backend routes non-English meetings here"
+      },
+      {
+        "id": "whisper-small",
+        "backend": "whisper",
+        "model_size": "small",
+        "source": "Systran/faster-whisper-small",
+        "approx_size_gb": 0.49,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 4
+        },
+        "quality": 6,
+        "notes": "the default Whisper size and the fallback every backend falls back to"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "parakeet",
+      "model_size": "small"
+    },
+    "entries": [
+      {
+        "id": "parakeet-tdt-0.6b-v3",
+        "backend": "parakeet",
+        "source": "mlx-community/parakeet-tdt-0.6b-v3",
+        "approx_size_gb": 2.5,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 10,
+        "notes": "best for English meetings; word timings feed the speaker labelling"
+      },
+      {
+        "id": "whisper-small",
+        "backend": "whisper",
+        "model_size": "small",
+        "source": "Systran/faster-whisper-small",
+        "approx_size_gb": 0.49,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 4
+        },
+        "quality": 6,
+        "notes": "the default Whisper size and the fallback every backend falls back to"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "qwen3",
+      "model_size": "small"
+    },
+    "entries": [
+      {
+        "id": "qwen3-asr-0.6b",
+        "backend": "qwen3",
+        "source": "Qwen/Qwen3-ASR-0.6B",
+        "approx_size_gb": 1.9,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 9,
+        "notes": "multilingual; the auto backend routes non-English meetings here"
+      },
+      {
+        "id": "whisper-small",
+        "backend": "whisper",
+        "model_size": "small",
+        "source": "Systran/faster-whisper-small",
+        "approx_size_gb": 0.49,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 4
+        },
+        "quality": 6,
+        "notes": "the default Whisper size and the fallback every backend falls back to"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "whisper",
+      "model_size": "medium"
+    },
+    "entries": [
+      {
+        "id": "whisper-medium",
+        "backend": "whisper",
+        "model_size": "medium",
+        "source": "Systran/faster-whisper-medium",
+        "approx_size_gb": 1.53,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 8
+        },
+        "quality": 7,
+        "notes": "more accurate Whisper for machines with room"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "voxtral",
+      "model_size": "large-v3"
+    },
+    "entries": [
+      {
+        "id": "voxtral-mini-3b",
+        "backend": "voxtral",
+        "source": "mistralai/Voxtral-Mini-3B-2507",
+        "approx_size_gb": 9.4,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 16
+        },
+        "quality": 8,
+        "notes": "Mistral's multilingual ASR (opt in via transcription_backend=voxtral; slow on CPU)"
+      },
+      {
+        "id": "whisper-large-v3",
+        "backend": "whisper",
+        "model_size": "large-v3",
+        "source": "Systran/faster-whisper-large-v3",
+        "approx_size_gb": 3.09,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 16
+        },
+        "quality": 8,
+        "notes": "most accurate standard Whisper"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "auto",
+      "model_size": "tiny"
+    },
+    "entries": [
+      {
+        "id": "parakeet-tdt-0.6b-v3",
+        "backend": "parakeet",
+        "source": "mlx-community/parakeet-tdt-0.6b-v3",
+        "approx_size_gb": 2.5,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 10,
+        "notes": "best for English meetings; word timings feed the speaker labelling"
+      },
+      {
+        "id": "qwen3-asr-0.6b",
+        "backend": "qwen3",
+        "source": "Qwen/Qwen3-ASR-0.6B",
+        "approx_size_gb": 1.9,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 9,
+        "notes": "multilingual; the auto backend routes non-English meetings here"
+      },
+      {
+        "id": "whisper-tiny",
+        "backend": "whisper",
+        "model_size": "tiny",
+        "source": "Systran/faster-whisper-tiny",
+        "approx_size_gb": 0.08,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 4
+        },
+        "quality": 4,
+        "notes": "smallest Whisper; last resort on constrained machines"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "auto",
+      "model_size": "large-v3"
+    },
+    "entries": [
+      {
+        "id": "parakeet-tdt-0.6b-v3",
+        "backend": "parakeet",
+        "source": "mlx-community/parakeet-tdt-0.6b-v3",
+        "approx_size_gb": 2.5,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 10,
+        "notes": "best for English meetings; word timings feed the speaker labelling"
+      },
+      {
+        "id": "qwen3-asr-0.6b",
+        "backend": "qwen3",
+        "source": "Qwen/Qwen3-ASR-0.6B",
+        "approx_size_gb": 1.9,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 9,
+        "notes": "multilingual; the auto backend routes non-English meetings here"
+      },
+      {
+        "id": "whisper-large-v3",
+        "backend": "whisper",
+        "model_size": "large-v3",
+        "source": "Systran/faster-whisper-large-v3",
+        "approx_size_gb": 3.09,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 16
+        },
+        "quality": 8,
+        "notes": "most accurate standard Whisper"
+      }
+    ]
+  },
+  {
+    "settings": {
+      "transcription_backend": "parakeet",
+      "model_size": "small",
+      "parakeet_model_id": "custom/parakeet-model"
+    },
+    "entries": [
+      {
+        "id": "parakeet-tdt-0.6b-v3",
+        "backend": "parakeet",
+        "source": "custom/parakeet-model",
+        "approx_size_gb": 2.5,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 10,
+        "notes": "best for English meetings; word timings feed the speaker labelling"
+      },
+      {
+        "id": "whisper-small",
+        "backend": "whisper",
+        "model_size": "small",
+        "source": "Systran/faster-whisper-small",
+        "approx_size_gb": 0.49,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 4
+        },
+        "quality": 6,
+        "notes": "the default Whisper size and the fallback every backend falls back to"
+      }
+    ]
+  },
+  {
+    "settings": {},
+    "entries": [
+      {
+        "id": "parakeet-tdt-0.6b-v3",
+        "backend": "parakeet",
+        "source": "mlx-community/parakeet-tdt-0.6b-v3",
+        "approx_size_gb": 2.5,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 10,
+        "notes": "best for English meetings; word timings feed the speaker labelling"
+      },
+      {
+        "id": "qwen3-asr-0.6b",
+        "backend": "qwen3",
+        "source": "Qwen/Qwen3-ASR-0.6B",
+        "approx_size_gb": 1.9,
+        "sha256": null,
+        "requirements": {
+          "apple_silicon": true,
+          "min_ram_gb": 8
+        },
+        "quality": 9,
+        "notes": "multilingual; the auto backend routes non-English meetings here"
+      },
+      {
+        "id": "whisper-small",
+        "backend": "whisper",
+        "model_size": "small",
+        "source": "Systran/faster-whisper-small",
+        "approx_size_gb": 0.49,
+        "sha256": null,
+        "requirements": {
+          "min_ram_gb": 4
+        },
+        "quality": 6,
+        "notes": "the default Whisper size and the fallback every backend falls back to"
+      }
+    ]
+  }
+]

@@ -1,0 +1,47 @@
+[
+  {
+    "entry_id": "parakeet-tdt-0.6b-v3",
+    "result": {
+      "id": "parakeet-tdt-0.6b-v3",
+      "status": "missing",
+      "size_bytes": 0,
+      "detail": "not downloaded (expected mlx-community/parakeet-tdt-0.6b-v3)"
+    }
+  },
+  {
+    "entry_id": "qwen3-asr-0.6b",
+    "result": {
+      "id": "qwen3-asr-0.6b",
+      "status": "missing",
+      "size_bytes": 0,
+      "detail": "not downloaded (expected Qwen/Qwen3-ASR-0.6B)"
+    }
+  },
+  {
+    "entry_id": "qwen3-asr-1.7b",
+    "result": {
+      "id": "qwen3-asr-1.7b",
+      "status": "missing",
+      "size_bytes": 0,
+      "detail": "not downloaded (expected Qwen/Qwen3-ASR-1.7B)"
+    }
+  },
+  {
+    "entry_id": "whisper-tiny",
+    "result": {
+      "id": "whisper-tiny",
+      "status": "missing",
+      "size_bytes": 0,
+      "detail": "not downloaded (expected Systran/faster-whisper-tiny)"
+    }
+  },
+  {
+    "entry_id": "whisper-base",
+    "result": {
+      "id": "whisper-base",
+      "status": "missing",
+      "size_bytes": 0,
+      "detail": "not downloaded (expected Systran/faster-whisper-base)"
+    }
+  }
+]
