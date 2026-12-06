@@ -18,3 +18,4 @@ swift/.build/
 *.wav
 *.log
 /trnscrb/__pycache__/
+.oc-worktrees/

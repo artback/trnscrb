@@ -21,7 +21,7 @@ final class HealthFixtureTests: XCTestCase {
         let paths = freshPaths()
         let storePath = healthStorePath(paths)
         XCTAssertTrue(!FileManager.default.fileExists(atPath: storePath.path))
-        let data = load(paths)
+        let data = TrnscrbCore.load(paths)
         XCTAssertEqual(data["version"] as? Int, VERSION)
         XCTAssertTrue((data["components"] as? [String: Any])?.isEmpty ?? true)
     }
@@ -101,11 +101,11 @@ final class HealthFixtureTests: XCTestCase {
         let paths = freshPaths()
         let count1 = noteStart(paths)
         XCTAssertEqual(count1, 1)
-        let store1 = load(paths)
+        let store1 = TrnscrbCore.load(paths)
         let starts = (store1["starts"] as? [Any])?.count ?? 0
         XCTAssertEqual(starts, 1)
         noteHealthyUptime(paths)
-        let store2 = load(paths)
+        let store2 = TrnscrbCore.load(paths)
         let startsAfter = (store2["starts"] as? [Any])?.count ?? 0
         XCTAssertEqual(startsAfter, 0, "starts cleared")
     }
@@ -132,7 +132,7 @@ final class HealthFixtureTests: XCTestCase {
         _ = TrnscrbCore.recordOk(HEALTH_DIARIZATION, detail: "ok", meeting: "m1", paths)
         _ = TrnscrbCore.recordOk(HEALTH_TRANSCRIPTION, detail: "ok", meeting: "m2", paths)
         clearHealth(HEALTH_DIARIZATION, paths)
-        let store = load(paths)
+        let store = TrnscrbCore.load(paths)
         let comps = store["components"] as? [String: Any] ?? [:]
         XCTAssertFalse(comps.keys.contains(HEALTH_DIARIZATION), "diarization cleared")
         XCTAssertTrue(comps.keys.contains(HEALTH_TRANSCRIPTION), "transcription still present")
@@ -142,7 +142,7 @@ final class HealthFixtureTests: XCTestCase {
         let paths = freshPaths()
         _ = TrnscrbCore.recordOk(HEALTH_DIARIZATION, detail: "ok", meeting: "m1", paths)
         clearHealth("", paths)
-        let store = load(paths)
+        let store = TrnscrbCore.load(paths)
         XCTAssertEqual(store["version"] as? Int, VERSION)
         let comps = store["components"] as? [String: Any] ?? [:]
         XCTAssertTrue(comps.isEmpty)
