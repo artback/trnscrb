@@ -115,7 +115,16 @@ updates this table.
 
 ## Cutover plan
 
-1. Core + Batch A land with green fixtures on both platforms.
+1. ~~Core + Batch A land with green fixtures on both platforms.~~ **Done
+   2026-12-06** (main `c301d58`): all of Batch A landed; both CI workflows
+   green — `swift.yml` (core-linux, macOS build+test, fixture-drift) and
+   the Python `CI` (lint + tests 3.12/3.13/3.14). Notes from the green
+   line: fixture-drift MUST run on ubuntu (the fixture-generating
+   platform — arm64 macOS numpy byte-drifts float reprs at the ULP level
+   even with numpy pinned), numpy is pinned to 2.4.6 in that job, and
+   Darwin needed two source fixes (`ObjCBool` out-param in
+   `Catalog.snapshotFiles`, `TrnscrbCore.load` qualification in the health
+   fixtures to dodge NSObject's inherited `+load`).
 2. FFI batch lands; transcriber parity is verified against the Python app on
    the same recordings (same model, same segments in, byte-identical
    transcripts out).
