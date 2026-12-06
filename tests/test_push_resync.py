@@ -36,8 +36,11 @@ class PushLedgerTest(unittest.TestCase):
         patch.object(settings, "_SETTINGS_FILE", tmp / "settings.json").start()
         patch.object(push, "_STATE_FILE", tmp / "push_state.json").start()
         patch.object(storage, "NOTES_DIR", tmp / "meeting-notes").start()
-        self.addCleanup(patch.stopall)
+        # Cleanups run LIFO: stop the patches before deleting the tmpdir,
+        # or a background push thread still writing the (still-patched)
+        # state file re-creates it mid-rmtree — ENOTEMPTY on macOS.
         self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(patch.stopall)
         storage.NOTES_DIR.mkdir(parents=True)
         settings.put("remote_url", "http://127.0.0.1:1")
         settings.put("remote_token", "test-token")
@@ -101,8 +104,11 @@ class ResyncLoopTest(unittest.TestCase):
         patch.object(settings, "_SETTINGS_FILE", tmp / "settings.json").start()
         patch.object(push, "_STATE_FILE", tmp / "push_state.json").start()
         patch.object(storage, "NOTES_DIR", tmp / "meeting-notes").start()
-        self.addCleanup(patch.stopall)
+        # Cleanups run LIFO: stop the patches before deleting the tmpdir,
+        # or a background push thread still writing the (still-patched)
+        # state file re-creates it mid-rmtree — ENOTEMPTY on macOS.
         self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(patch.stopall)
         storage.NOTES_DIR.mkdir(parents=True)
         settings.put("remote_url", "http://127.0.0.1:1")
         settings.put("remote_token", "test-token")
@@ -145,8 +151,11 @@ class RemoteCliTest(unittest.TestCase):
         patch.object(settings, "_SETTINGS_FILE", tmp / "settings.json").start()
         patch.object(push, "_STATE_FILE", tmp / "push_state.json").start()
         patch.object(storage, "NOTES_DIR", tmp / "meeting-notes").start()
-        self.addCleanup(patch.stopall)
+        # Cleanups run LIFO: stop the patches before deleting the tmpdir,
+        # or a background push thread still writing the (still-patched)
+        # state file re-creates it mid-rmtree — ENOTEMPTY on macOS.
         self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(patch.stopall)
         storage.NOTES_DIR.mkdir(parents=True)
         settings.put("remote_url", "http://127.0.0.1:1")
         settings.put("remote_token", "test-token")
