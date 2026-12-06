@@ -42,11 +42,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      # numpy is pinned to the version the committed fixtures were generated
+      # with: the echo/voiceprint fixtures carry float32 reprs, and a newer
+      # numpy's BLAS/SIMD paths shift low-order bits → byte drift.
       - name: Regenerate fixtures
         run: |
-          uv run --python 3.12 --no-project --with numpy python swift/Scripts/gen_fixtures.py
+          uv run --python 3.12 --no-project --with numpy==2.4.6 python swift/Scripts/gen_fixtures.py
           for f in swift/Scripts/fixtures/*.py; do
-            uv run --python 3.12 --no-project --with numpy python "$f"
+            uv run --python 3.12 --no-project --with numpy==2.4.6 python "$f"
           done
       - name: Check for drift
         run: git diff --exit-code swift/Tests/TrnscrbCoreTests/Fixtures

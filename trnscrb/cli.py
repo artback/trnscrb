@@ -612,8 +612,8 @@ def watch():
 
     from trnscrb import diarizer, storage, transcriber
     from trnscrb import recorder as rec_module
-    from trnscrb.recorder import cleanup_stale_temp_files
     from trnscrb.process_reaper import reap_stale
+    from trnscrb.recorder import cleanup_stale_temp_files
     from trnscrb.single_instance import SingleInstance
     from trnscrb.watcher import GRACE_SECS, WARMUP_SECS, MicWatcher
 

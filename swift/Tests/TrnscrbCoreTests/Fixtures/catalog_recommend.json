@@ -117,13 +117,16 @@
     }
   },
   {
-    "facts": null,
+    "facts": {
+      "apple_silicon": true,
+      "ram_gb": 1.0
+    },
     "result": {
-      "entry_id": "whisper-turbo",
+      "entry_id": "whisper-tiny",
       "backend": "whisper",
-      "model": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
-      "model_size": "turbo",
-      "reason": "best quality that fits this machine (Intel, 30 GB RAM)"
+      "model": "Systran/faster-whisper-tiny",
+      "model_size": "tiny",
+      "reason": "nothing else fits this machine; whisper tiny is the smallest that runs"
     }
   }
 ]

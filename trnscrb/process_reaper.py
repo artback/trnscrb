@@ -26,7 +26,6 @@ import re
 import signal
 import subprocess
 from collections.abc import Callable, Sequence
-from pathlib import Path
 
 from trnscrb.log import get_logger
 
@@ -34,13 +33,16 @@ _log = get_logger("trnscrb.process_reaper")
 
 _KILLS_GRACE_SECS = 3.0
 
+
 # argv[0] must look like one of these for a following /bin/trnscrb token to
 # count as "python interpreter running the trnscrb script". macOS Homebrew
 # python shows up as "Python" (capital, no digit) in `ps`.
 def _is_python_interpreter(base: str) -> bool:
-    return base in {"python", "python3", "Python"} or re.fullmatch(
-        r"python\d+(\.\d+)*", base, re.IGNORECASE
-    ) is not None
+    return (
+        base in {"python", "python3", "Python"}
+        or re.fullmatch(r"python\d+(\.\d+)*", base, re.IGNORECASE) is not None
+    )
+
 
 _CELLAR_VERSION = re.compile(r"/Cellar/trnscrb/([^/]+)/")
 
@@ -168,7 +170,11 @@ def _runs_deleted_files(pid: int) -> bool:
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return False
-    return any("trnscrb" in line and "(deleted)" in line for line in out.splitlines() if line.startswith("n/"))
+    return any(
+        "trnscrb" in line and "(deleted)" in line
+        for line in out.splitlines()
+        if line.startswith("n/")
+    )
 
 
 def _kill(pid: int) -> str:

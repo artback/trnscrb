@@ -66,8 +66,10 @@ def main() -> None:
         {"apple_silicon": False, "ram_gb": 2.0},
         # Apple Silicon, minimal (6 GB)
         {"apple_silicon": True, "ram_gb": 6.0},
-        # None facts (should use machine_facts fallback — use defaults)
-        None,
+        # Fixed constrained profile: the facts=None path probes the live
+        # machine (machine_facts) and would drift per host, so the
+        # constrained fallback branch is pinned instead.
+        {"apple_silicon": True, "ram_gb": 1.0},
     ]
     rec_results = []
     for facts in rec_cases:

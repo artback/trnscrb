@@ -469,9 +469,16 @@ public func snapshotFiles(_ repoDir: URL) -> [URL] {
     else { return [] }
     var files: [URL] = []
     for case let url as URL in enumerator {
-        var isFile: Bool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFile),
-              isFile else { continue }
+#if canImport(Darwin)
+        // Darwin's Foundation spells the out-param ObjCBool; corelibs uses Bool.
+        var isDirectory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { continue }
+#else
+        var isDirectory = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              isDirectory else { continue }
+#endif
         files.append(url)
     }
     return files

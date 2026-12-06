@@ -148,9 +148,7 @@ def _scenario(rng: random.Random) -> dict:
 
     # Where the opt/trnscrb symlink points: the current install (healthy),
     # another install on disk (stale), or nowhere (deleted).
-    symlink_target = rng.choice(
-        [prefix, _venv_prefix(rng.choice(stale_versions)), None]
-    )
+    symlink_target = rng.choice([prefix, _venv_prefix(rng.choice(stale_versions)), None])
 
     procs: list[tuple[TrnscrbProcess, str]] = []  # (proc, expected bucket)
     pids = set()
@@ -250,19 +248,21 @@ def test_plan_reap_chaos() -> None:
 
         # I5 — idempotency: a second pass over the survivors reaps nothing.
         survivors = [p for p in table if p.pid not in reaped]
-        assert plan_reap(
-            survivors,
-            prefix,
-            exclude=frozenset(s["excluded"]),
-            resolve=_make_resolve(s["resolve_map"]),
-            path_exists=lambda p: p in s["existing"],
-        ) == [], (i, "idempotency violated")
+        assert (
+            plan_reap(
+                survivors,
+                prefix,
+                exclude=frozenset(s["excluded"]),
+                resolve=_make_resolve(s["resolve_map"]),
+                path_exists=lambda p: p in s["existing"],
+            )
+            == []
+        ), (i, "idempotency violated")
 
 
 def test_plan_reap_reason_labels() -> None:
     current = _venv_prefix("0.75.0")
     stale_on_disk = _venv_prefix("0.74.3")
-    deleted = _venv_prefix("0.74.2")
     table = [
         TrnscrbProcess(1, f"{_interp('0.74.3')} {_exec('0.74.3')} server"),
         TrnscrbProcess(2, f"{_interp('0.74.2')} {_exec('0.74.2')} server"),
@@ -319,7 +319,6 @@ def test_incident_replay_2026_12_01() -> None:
 def _shell_world(rng: random.Random) -> dict:
     """A world for the shell: fake table, fake lsof, fake killer."""
     current = _venv_prefix("0.75.0")
-    stale_v = "0.74.3"
     killed: list[int] = []
 
     def kill(pid: int) -> str:
@@ -353,10 +352,8 @@ def test_shell_chaos() -> None:
         self_pid = 999
         # Deterministic resolve: the symlink points at the current install,
         # so pid 400 is "current by path" and only the lsof probe can catch it.
-        resolve = _make_resolve(
-            {_SYMLINK_BIN: f"{w['current']}/bin/trnscrb"}
-        )
-        lines = reap_stale(
+        resolve = _make_resolve({_SYMLINK_BIN: f"{w['current']}/bin/trnscrb"})
+        reap_stale(
             current_prefix=w["current"],
             exclude=frozenset({self_pid}),
             list_processes=lambda: w["procs"],
@@ -374,7 +371,7 @@ def test_shell_chaos() -> None:
         assert 500 not in w["killed"]
         # I4 — an excluded pid is never killed, even when it is the stale one.
         killed_before = list(w["killed"])
-        lines2 = reap_stale(
+        reap_stale(
             current_prefix=w["current"],
             exclude=frozenset({self_pid, 200}),
             list_processes=lambda: w["procs"],
@@ -382,20 +379,28 @@ def test_shell_chaos() -> None:
             kill=w["kill"],
             resolve=resolve,
         )
-        assert 200 not in w["killed"][len(killed_before):], (i, "exclusion violated")
+        assert 200 not in w["killed"][len(killed_before) :], (i, "exclusion violated")
+
         # S7 — nothing stale: no lines, no kills.
-        clean = lambda: [w["procs"][0], w["procs"][2], w["procs"][4]]
-        assert reap_stale(
-            current_prefix=w["current"],
-            list_processes=clean,
-            lsof_deleted=lambda pid: False,
-            kill=w["kill"],
-            resolve=resolve,
-        ) == []
+        def clean() -> list:
+            return [w["procs"][0], w["procs"][2], w["procs"][4]]
+
+        assert (
+            reap_stale(
+                current_prefix=w["current"],
+                list_processes=clean,
+                lsof_deleted=lambda pid: False,
+                kill=w["kill"],
+                resolve=resolve,
+            )
+            == []
+        )
 
 
 def test_shell_never_raises_when_broken() -> None:
-    boom = lambda: (_ for _ in ()).throw(OSError("ps died"))
+    def boom() -> None:
+        raise OSError("ps died")
+
     lines = reap_stale(
         current_prefix=_venv_prefix("0.75.0"),
         list_processes=boom,
