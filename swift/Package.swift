@@ -14,7 +14,23 @@ let package = Package(
             dependencies: ["TrnscrbCT2", "TrnscrbONNX"],
             path: "Sources/TrnscrbCore"
         ),
-        .target(name: "TrnscrbCT2", path: "Sources/TrnscrbCT2"),
+        .target(
+            name: "TrnscrbCT2",
+            dependencies: [],
+            path: "Sources/TrnscrbCT2",
+            sources: ["ct2_shim_real.cpp"],
+            publicHeadersPath: "public",
+            cxxSettings: [
+                .headerSearchPath("include"),
+                .headerSearchPath("include/half_float"),
+                .headerSearchPath("include/nlohmann"),
+                .unsafeFlags(["-std=c++17"]),
+            ],
+            linkerSettings: [
+                .linkedLibrary("ctranslate2-f05ccfd2"),
+                .unsafeFlags(["-L/usr/local/lib"]),
+            ]
+        ),
         .target(name: "TrnscrbONNX", path: "Sources/TrnscrbONNX"),
         .executableTarget(
             name: "TrnscrbApp",

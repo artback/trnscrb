@@ -16,6 +16,24 @@ jobs:
       - uses: swift-actions/setup-swift@v2
         with:
           swift-version: "6.0.3"
+      - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
+        run: |
+          pip install onnxruntime ctranslate2
+          # Find the .so files — pip install places them at site-packages/
+          ONNX_SO=$(find /usr/local/lib/python* -path "*/onnxruntime/capi/libonnxruntime.so.*" | head -1)
+          CT2_LIB=$(find /usr/local/lib/python* -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" | head -1)
+          # Link into /usr/local/lib so the linker (-L/usr/local/lib) finds it
+          if [ -n "$CT2_LIB" ]; then
+            mkdir -p /usr/local/lib
+            ln -sf "$CT2_LIB" /usr/local/lib/libctranslate2-f05ccfd2.so
+            # Also link the gomp dependency
+            GOMP=$(dirname "$CT2_LIB")/libgomp-e985bcbb.so.1.0.0
+            [ -f "$GOMP" ] && cp "$GOMP" /usr/local/lib/
+          fi
+          echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
+          if [ -n "$CT2_LIB" ]; then
+            echo "TRNSCRB_CT2_LIB=$(dirname "$CT2_LIB")" >> "$GITHUB_ENV"
+          fi
       - name: Build
         run: swift build
         working-directory: swift
@@ -27,6 +45,19 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
+        run: |
+          pip install onnxruntime ctranslate2
+          ONNX_SO=$(find /usr/local/lib/python* -path "*/onnxruntime/capi/libonnxruntime.dylib" | head -1)
+          CT2_LIB=$(find /usr/local/lib/python* -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" | head -1)
+          if [ -n "$CT2_LIB" ]; then
+            mkdir -p /usr/local/lib
+            ln -sf "$CT2_LIB" /usr/local/lib/libctranslate2-f05ccfd2.so
+          fi
+          echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
+          if [ -n "$CT2_LIB" ]; then
+            echo "TRNSCRB_CT2_LIB=$(dirname "$CT2_LIB")" >> "$GITHUB_ENV"
+          fi
       - name: Build
         run: swift build
         working-directory: swift
@@ -54,7 +85,9 @@ jobs:
         run: |
           uv run --python 3.12 --no-project --with numpy==2.4.6 python swift/Scripts/gen_fixtures.py
           for f in swift/Scripts/fixtures/*.py; do
-            uv run --python 3.12 --no-project --with numpy==2.4.6 python "$f"
+            # Pin onnx to the version the committed models were generated with
+            # (onnx ≥1.19 defaults to IR 14 which ORT ≤1.32 rejects).
+            uv run --python 3.12 --no-project --with numpy==2.4.6 --with onnx==1.23.2 python "$f"
           done
       - name: Check for drift
         run: git diff --exit-code swift/Tests/TrnscrbCoreTests/Fixtures

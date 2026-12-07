@@ -1,0 +1,4 @@
+module TrnscrbCT2 {
+    header "ct2_shim.h"
+    export *
+}

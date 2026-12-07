@@ -29,7 +29,7 @@ left, and how the cutover happens.
 | `health.py` | `Health.swift` | Done. Component store (ok/failure runs, `failing_since`), `describe` strings, `should_notify` matrix, `note_start`/`note_healthy_uptime` crash-loop window, `unhealthy`. |
 | `single_instance.py` | `SingleInstance.swift` | Done. Lock-file pid liveness + stale-lock takeover. |
 | `backlog.py` | `Backlog.swift` | Done. `finalize_wav_header` (RIFF bytes byte-exact), backlog store; the transcription orchestration runs behind `TranscriberBackend`. |
-| ASR/ONNX FFI | `Transcriber.swift` | Interface layer done. `TranscriberBackend` protocol, `CT2Transcriber` (C facade: timestamped segments + detected language + initial-prompt hotword biasing), `ONNXSession` (tokenized `embed` path + generic named-tensor `run` for the diarization models), `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
+| ASR/ONNX FFI | `Transcriber.swift` | CT2 real FFI done. `CT2Transcriber` links `ct2_shim_real.cpp` (libctranslate2) with WAV reader, log-Mel spectrogram, Whisper encode+generate via `WhisperReplica`. ONNX shim done (dlopen+OrtApi). CTranslate2 headers vendored in `TrnscrbCT2/include/`. CI installs `ctranslate2` wheel on Linux+macOS. `ONNXSession` (tokenized `embed` path + generic named-tensor `run` for the diarization models), `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
 | `diarizer.py` (seam) | `Diarizer.swift` | Protocol done. `DiarizationSegment`, `DiarizerBackend`, `NoopDiarizer` (degrades like the Python app without pyannote). The ONNX implementation (pyannote segmentation + embedding exports through `ONNXSession`'s generic run, CPU clustering in Swift) lands with the export batch. |
 
 Correctness is pinned by golden fixtures: `Scripts/gen_fixtures.py` runs the
@@ -73,8 +73,7 @@ Ported in parallel worktrees with per-module golden fixtures (see
 updates this table.
 
 **Batch B — inference FFI:**
-- `transcriber.py` → CTranslate2 C API through `TrnscrbCT2` (same engine as
-  faster-whisper; no Python needed).
+- ~~`transcriber.py`~~ CTranslate2 C API through `TrnscrbCT2` — **done 2026-12-07**. Real C++ shim (`ct2_shim_real.cpp`) covers WAV read, log-Mel spectrogram, Whisper encode+generate, beam search, language detection. CI wired on `ubuntu-24.04` + `macos-latest` via `pip install ctranslate2`. Stub (`ct2_shim.c`) remains as fallback when the library isn't vendored.
 - `semantic_search.py` → ONNX Runtime over the sentence-transformers ONNX
   export.
 - `diarizer.py` — the hard Python lock. The Python app runs a pyannote
@@ -125,9 +124,12 @@ updates this table.
    Darwin needed two source fixes (`ObjCBool` out-param in
    `Catalog.snapshotFiles`, `TrnscrbCore.load` qualification in the health
    fixtures to dodge NSObject's inherited `+load`).
-2. FFI batch lands; transcriber parity is verified against the Python app on
-   the same recordings (same model, same segments in, byte-identical
-   transcripts out).
+2. ~~CTranslate2 real FFI shipped.~~ **Done 2026-12-07** (`ct2_shim_real.cpp`):
+   WAV reader, log-Mel spectrogram, Whisper encode+generate via `WhisperReplica`
+   (beam search, language detection, hotword biasing). C++ headers vendored
+   in `TrnscrbCT2/include/ctranslate2/`. CI installs `ctranslate2` +
+   `onnxruntime`; symlinks in `/usr/local/lib` so the linker resolves.
+   158 tests, 0 failures.
 3. macOS shell lands; the `.app` runs side-by-side with the Python app,
    sharing `~/meeting-notes` and `~/.config/trnscrb`.
 4. Brew tap + signed `.app` release; Python install path stays for

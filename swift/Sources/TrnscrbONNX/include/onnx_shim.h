@@ -2,10 +2,12 @@
  * trnscrb ONNX Runtime bridge.
  *
  * C facade over the ONNX Runtime C API for the semantic-search embedding
- * backend (sentence-transformers ONNX export). The package build ships the
- * stub (onnx_shim.c, reports "not built"); the release build swaps in
- * onnx_shim_real.c, which dlopen()s libonnxruntime and walks the OrtApi
- * table — no link-time dependency, so the stub stays CI-safe.
+ * backend (sentence-transformers ONNX export) and the diarization models.
+ * onnx_shim_real.c dlopen()s libonnxruntime and walks the OrtApi table —
+ * no link-time dependency, so the package builds and CI runs everywhere;
+ * when the runtime is missing at load time, trnscrb_orx_last_error says
+ * so and the caller degrades. Set TRNSCRB_ONNXRUNTIME_LIB to the runtime's
+ * path when it is not on the default dlopen search path (pip wheel).
  *
  * Two input contracts:
  *  - the tokenized path (trnscrb_orx_embed) for the sentence-transformers
@@ -45,9 +47,11 @@ int trnscrb_orx_num_outputs(const trnscrb_orx_session* session);
 
 /*
  * Embed a batch of token sequences. input_ids and attention_mask are row
- * major: n rows of seq_len tokens. out must hold n * trnscrb_orx_output_dim
- * floats (row major). Returns 0 on success, -1 on failure (see
- * trnscrb_orx_last_error).
+ * major: n rows of seq_len tokens. The graph's fixed input names
+ * "input_ids"/"attention_mask" are used; the output is the one selected at
+ * load. out must hold n * trnscrb_orx_output_dim floats (row major).
+ * Returns 0 on success, -1 on failure (see trnscrb_orx_last_error); -1 also
+ * when the output dim is not statically known (use the run path).
  */
 int trnscrb_orx_embed(
     const trnscrb_orx_session* session,

@@ -1,0 +1,4 @@
+module TrnscrbONNX {
+    header "onnx_shim.h"
+    export *
+}

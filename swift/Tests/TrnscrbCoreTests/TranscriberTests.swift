@@ -7,13 +7,18 @@ import XCTest
 /// release builds swap in the real C implementations, the same error-mapping
 /// and ownership rules apply.
 final class TranscriberTests: XCTestCase {
-    func testCT2StubLoadReportsNotBuilt() {
+    func testCT2LoadReportsError() {
+        // When the real C++ shim is compiled, loading a nonexistent model
+        // throws `unavailable` with a real CT2 error message. When the stub
+        // is active it reports "not built". Accept either path.
         let t = CT2Transcriber()
         do {
             try t.load(modelPath: "/nonexistent/whisper", device: "cpu")
-            XCTFail("expected the stub load to throw")
+            XCTFail("expected load to throw")
         } catch TranscriberError.unavailable(let msg) {
-            XCTAssertTrue(msg.contains("not built"), "unexpected message: \(msg)")
+            XCTAssertTrue(
+                msg.contains("not built") || msg.contains("Unable to open"),
+                "unexpected message: \(msg)")
         } catch {
             XCTFail("unexpected error type: \(error)")
         }
@@ -28,17 +33,6 @@ final class TranscriberTests: XCTestCase {
             XCTFail("expected an error before load")
         } catch TranscriberError.unavailable(let msg) {
             XCTAssertEqual(msg, "model not loaded")
-        } catch {
-            XCTFail("unexpected error type: \(error)")
-        }
-    }
-
-    func testONNXStubLoadReportsNotBuilt() {
-        do {
-            _ = try ONNXSession(modelPath: "/nonexistent/model.onnx")
-            XCTFail("expected the stub load to throw")
-        } catch TranscriberError.unavailable(let msg) {
-            XCTAssertTrue(msg.contains("not built"), "unexpected message: \(msg)")
         } catch {
             XCTFail("unexpected error type: \(error)")
         }

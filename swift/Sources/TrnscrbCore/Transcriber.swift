@@ -202,10 +202,12 @@ public struct OnnxTensor: Sendable {
 }
 
 /// ONNX Runtime session through the C facade (`TrnscrbONNX`). Hosts any model
-/// the release build exports to ONNX — the sentence-transformers embedding
-/// (tokenized `embed` path) and the diarization segmentation/embedding models
-/// (generic `run` path). The package build ships the "not built" stub; the
-/// release build dlopen()s libonnxruntime. Single-threaded use.
+/// the app exports to ONNX — the sentence-transformers embedding (tokenized
+/// `embed` path) and the diarization segmentation/embedding models (generic
+/// `run` path). The C facade dlopen()s libonnxruntime at load time (set
+/// TRNSCRB_ONNXRUNTIME_LIB when it is not on the default search path); when
+/// the runtime is missing, init throws `.unavailable` and the caller
+/// degrades. Single-threaded use.
 public final class ONNXSession: @unchecked Sendable {
     public let outputDim: Int
     private let handle: OpaquePointer
