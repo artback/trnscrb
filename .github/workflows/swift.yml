@@ -48,8 +48,9 @@ jobs:
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
           pip install onnxruntime ctranslate2
-          ONNX_SO=$(find /usr/local/lib/python* -path "*/onnxruntime/capi/libonnxruntime.dylib" | head -1)
-          CT2_LIB=$(find /usr/local/lib/python* -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" | head -1)
+          # macOS: CT2 is a .dylib, ONNX runtime is also a .dylib
+          CT2_LIB=$(find /usr/local/lib/python* -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" -o -path "*/ctranslate2.libs/*.dylib" | head -1)
+          ONNX_SO=$(find /usr/local/lib/python* -path "*/onnxruntime/capi/libonnxruntime*.dylib" -o -path "*/onnxruntime/capi/*.dylib" | head -1)
           if [ -n "$CT2_LIB" ]; then
             mkdir -p /usr/local/lib
             ln -sf "$CT2_LIB" /usr/local/lib/libctranslate2-f05ccfd2.so
@@ -64,6 +65,15 @@ jobs:
       - name: Test
         run: swift test
         working-directory: swift
+      - name: Build .app bundle
+        run: swift/build-app.sh
+        working-directory: swift
+      - name: Upload .app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trnscrb-app-macos
+          path: swift/build/Trnscrb.app
+          retention-days: 14
 
   # Regenerate the golden fixtures and fail if they drift — catches changes
   # to the Python implementation that invalidate committed fixtures.
