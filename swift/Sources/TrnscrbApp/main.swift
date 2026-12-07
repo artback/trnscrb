@@ -45,6 +45,10 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var dictationMode: DictationPreset?
     private var dictationStartedAt: Date?
 
+    /// PTT (push-to-talk) monitor.
+    private var pttMonitor: PTTMonitor?
+    private var pttActive = false
+
     /// Auto-transcribe setting.
     private var autoRecord = false
 
@@ -121,7 +125,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
 
         let pttItem = dictationMenu.addItem(
             withTitle: "PTT: off",
-            action: nil,
+            action: #selector(togglePTT(_:)),
             keyEquivalent: ""
         )
         pttItem.target = self
@@ -300,15 +304,81 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     }
 
     @objc private func stopDictation(_ sender: AnyObject?) {
-        guard let mode = dictationMode, let startedAt = dictationStartedAt,
-              let audioPath = recorder?.stop() else { return }
-
-        dictationMode = nil
-        dictationStartedAt = nil
-        stopItem?.title = "Stop Transcribing"
+        guard let audioPath = recorder?.stop() else { return }
+        logger.info("trnscrb.app", "Dictation stopped (manual)")
 
         // Transcribe in background
-        dictationInThread(preset: mode, startedAt: startedAt, audioPath: audioPath)
+        if let preset = dictationMode {
+            dictationInThread(preset: preset, startedAt: dictationStartedAt ?? Date(), audioPath: audioPath)
+            dictationMode = nil
+            dictationStartedAt = nil
+            stopItem?.title = "Stop Transcribing"
+        } else {
+            logger.info("trnscrb.app", "No dictation mode active")
+        }
+    }
+
+    @objc private func togglePTT(_ sender: AnyObject?) {
+        if pttActive {
+            pttMonitor?.stop()
+            pttMonitor = nil
+            pttActive = false
+            pttItem?.title = "PTT: off"
+            logger.info("trnscrb.app", "PTT disabled")
+        } else {
+            // Parse PTT key from settings (default: "ctrl+alt+f8")
+            let pttSpec = "ctrl+alt+f8" // TODO: load from settings
+            guard let pttKey = parsePTTKey(pttSpec) else {
+                logger.error("trnscrb.app", "Invalid PTT key spec: \(pttSpec)")
+                return
+            }
+
+            let onStart: () -> Bool = { [weak self] in
+                guard let self else { return false }
+                // Start dictation recording (message mode)
+                do {
+                    self.recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
+                    try self.recorder?.start()
+                    self.dictationMode = .message
+                    self.dictationStartedAt = Date()
+                    self.pttActive = true
+                    self._showNotification(
+                        title: "Trnscrb",
+                        subtitle: "PTT active",
+                        message: "Hold key to record, release to transcribe"
+                    )
+                    return true
+                } catch {
+                    self.logger.error("trnscrb.app", "PTT recording failed: \(error)")
+                    return false
+                }
+            }
+
+            let onStop: () -> Void = { [weak self] in
+                guard let self, let audioPath = self.recorder?.stop() else { return }
+                self.logger.info("trnscrb.app", "PTT stopped, transcribing")
+                // Transcribe in background
+                self.dictationInThread(preset: .message, startedAt: self.dictationStartedAt ?? Date(), audioPath: audioPath)
+                self.dictationMode = nil
+                self.dictationStartedAt = nil
+                self.pttActive = false
+            }
+
+            let monitor = PTTMonitor(key: pttKey, onStart: onStart, onStop: onStop)
+            if monitor.start() {
+                self.pttMonitor = monitor
+                self.pttActive = true
+                pttItem?.title = "PTT: on (\(pttKey.display))"
+                logger.info("trnscrb.app", "PTT enabled: \(pttSpec)")
+            } else {
+                logger.error("trnscrb.app", "PTT start failed (missing Input Monitoring grant?)")
+                _showNotification(
+                    title: "Trnscrb",
+                    subtitle: "PTT failed",
+                    message: "Grant Input Monitoring in System Settings → Privacy"
+                )
+            }
+        }
     }
 
     // MARK: - Transcription thread (meetings)
@@ -471,6 +541,12 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         }
 
         bookmarkItem?.isEnabled = state == .recording
+    }
+
+    // MARK: - Cleanup
+
+    deinit {
+        pttMonitor?.stop()
     }
 
     // MARK: - Notifications
