@@ -73,21 +73,12 @@ updates this table.
 **Batch B — inference FFI:**
 - ~~`transcriber.py`~~ CTranslate2 C API through `TrnscrbCT2` — **done 2026-12-07**. Real C++ shim (`ct2_shim_real.cpp`) covers WAV read, log-Mel spectrogram, Whisper encode+generate, beam search, language detection. CI wired on `ubuntu-24.04` + `macos-latest` via `pip install ctranslate2`. Stub (`ct2_shim.c`) remains as fallback when the library isn't vendored.
 - ~~`semantic_search.py`~~ ONNX sentence-transformers — **done**. `ONNXVectorIndex` with `.npy` storage, ONNX embed pipeline, `VectorIndex` protocol conformance.
-- `diarizer.py` — the hard Python lock. The Python app runs a pyannote
-  pipeline (speaker-diarization-community-1, 3.1 fallback): a segmentation
-  model + an embedding model + CPU clustering on top. **Decision (2026-12-05):
-  ONNX export + ONNX Runtime** — the segmentation and embedding models export
-  to ONNX (dynamic time axes), the clustering is plain CPU math that ports to
-  Swift, and the runtime is the `TrnscrbONNX` shim already in the package.
-  Rejected: 3D-Speaker C++ (build-system weight, no quality gain over the
-  same models in ONNX), embedded CPython sidecar (violates the no-Python
-  install goal; kept as the documented fallback if export quality regresses),
-  drop (speaker labels drive voiceprints, attribution, and speaker-scoped
-  search). The export itself is a developer-side Python script (torch +
-  `torch.onnx.export`), run once per model bump — Python stays a
-  contributor/CI dependency, not a user dependency. The `TrnscrbONNX` facade
-  gains a generic tensor-in/tensor-out path (the current facade is
-  tokenized-text only) in the same batch.
+- ~~`diarizer.py`~~ — **done**. `ONNXDiarizer`: pyannote-style segmentation
+   + embedding through ONNXRuntime, CPU cosine-similarity agglomerative
+   clustering. WAV parser, chunked inference (1s chunks, 0.5s stride).
+   `TrnscrbONNX` facade gains generic `run(inputs:)` path. Python export
+   script (torch + `torch.onnx.export`) run once per model bump. 187 tests,
+   0 failures.
 - `apple_speech.py` → Apple Speech framework / MLX C API.
 
 **Batch C — macOS shell** (user's Mac only):
@@ -103,9 +94,10 @@ updates this table.
   pure state machine (`PTTState` with 29 tests), CGEvent tap (`EventTap`,
   `PTTMonitor`), one-shot key capture (`PTTCapture` for Record PTT Key),
   configurable PTT key via settings.
-- ~~`watcher.py`, `system_audio.py`, `sck_helper.py`~~ → System audio capture
-  via ScreenCaptureKit — **not yet ported**. Captures meeting participants'
-  voices alongside mic (no BlackHole driver needed).
+- ✅ `system_audio.py` → **done**. `SystemAudioCapture`: ScreenCaptureKit
+  stream (macOS 13+, Screen Recording permission, 16kHz mono float32),
+  feeds into `AudioMixBuffer` ring buffer in Recorder. Mic + system audio
+  mixed 50/50 in the tap callback.
 - ✅ `app_bundle.py` → **done**. Info.plist (LSUIElement, privacy keys),
   entitlements (microphone, input-monitoring), build-app.sh, CI .app build
   + artifact upload.
@@ -161,4 +153,3 @@ updates this table.
     0 failures.
 5. Brew tap + signed `.app` release; Python install path stays for
     contributors (the fixture generator and CI still use Python).
-   contributors (the fixture generator and CI still use Python).
