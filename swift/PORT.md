@@ -153,5 +153,12 @@ updates this table.
    app (recording, dictation, PTT on/off, Record PTT Key capture, bookmarks,
     settings, notifications)
    Info.plist + entitlements + build-app.sh + CI .app build + artifact upload. Core loop: record → transcribe (CT2) → format (Transcript.formatMeeting) → save to notes. All features wired.
-4. Brew tap + signed `.app` release; Python install path stays for
+4. ~~System audio via ScreenCaptureKit + ONNX diarizer.~~ **Done 2026-12-07**:
+    `SystemAudio.swift`: SCK-based system audio capture (macOS 13+, Screen
+    Recording permission, 16kHz mono float32).
+    `ONNXDiarizer`: pyannote-style segmentation + embedding through ONNXRuntime
+    + CPU cosine-similarity clustering. `Diarizer` protocol updated. 187 tests,
+    0 failures.
+5. Brew tap + signed `.app` release; Python install path stays for
+    contributors (the fixture generator and CI still use Python).
    contributors (the fixture generator and CI still use Python).
