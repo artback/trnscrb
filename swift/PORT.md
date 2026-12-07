@@ -101,8 +101,10 @@ updates this table.
 - ✅ `app_bundle.py` → **done**. Info.plist (LSUIElement, privacy keys),
   entitlements (microphone, input-monitoring), build-app.sh, CI .app build
   + artifact upload.
-- ~~`app_icon.py`, `icon.py`~~ → App icon not yet implemented (system
-  symbol "mic" used for now).
+- ✅ `app_icon.py`, `icon.py` → **done**. `icon_gen.swift`: CoreGraphics
+  waveform icon (diagonal gradient, 5 bars, glow, shadow) → 4096px PNG
+  → `.icns` via `iconutil`. Menu bar PNGs (mic.png / mic_active.png) also
+  generated. Integrated into `build-app.sh` as step 2b.
 - ~~`server_http.py`, `mcp_server.py`, `enricher.py` (LLM HTTP), `push.py`,
   `cli.py`~~ — Deferred. HTTP server/MCP/CLI are not needed for the core
   .app experience; can be added later.

@@ -102,7 +102,17 @@ chmod +x "${APP_PATH}/Contents/MacOS/${APP_NAME}"
 # Copy Info.plist
 cp "${SCRIPT_DIR}/Info.plist" "${APP_PATH}/Contents/Info.plist"
 
-echo "  Created: ${APP_PATH}"
+# 2b. Generate app icon (optional — .app works without it)
+ICON_DIR="${SCRIPT_DIR}/icons"
+ICNS_PATH="${APP_PATH}/Contents/Resources/Trnscrb.icns"
+if command -v swift &>/dev/null && command -v iconutil &>/dev/null; then
+    echo "  Generating app icon..."
+    SWIFT_BIN="${SWIFT_BIN}" swift "${SCRIPT_DIR}/Scripts/icon_gen.swift" "${ICNS_PATH}" "${ICON_DIR}" 2>/dev/null && \
+        echo "    ✓ Icon generated" || \
+        echo "    ⚠ Icon generation skipped (non-fatal — app runs fine without icon)"
+else
+    echo "  ⚠ Skipping icon (requires Swift + iconutil)"
+fi
 echo ""
 
 # 3. Code sign (local signing — for distribution need an Apple Developer ID)
