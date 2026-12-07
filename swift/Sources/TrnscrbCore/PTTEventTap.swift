@@ -277,6 +277,57 @@ public final class PTTMonitor: @unchecked Sendable {
         }
     }
 }
+
+// MARK: - PTT Key Capture
+
+/// One-shot capture of the next key press (the menu bar's "Record PTT Key…" mode).
+///
+/// Any non-modifier key with optional modifiers counts — modifier-only
+/// presses are ignored (the flagsChanged events used to track the live
+/// modifier state never fire a capture). ``onCapture`` receives
+/// (keyCode, pttMods) on the main run loop and is fired exactly once.
+/// The tracked modifier state also repairs a stale key-down snapshot, so a
+/// recorded combo keeps the modifiers that were physically held.
+///
+/// Caps lock is the one "modifier" that does emit a key press (it is a
+/// toggle key), so the caps key-down itself never fires the capture — it
+/// only opens the window during which a captured combo carries
+/// ``FLAG_CAPS_LOCK``.
+public final class PTTCapture: @unchecked Sendable {
+    private let _onCapture: (UInt32, UInt32) -> Void
+    private let _tap: EventTap
+    private var _fired = false
+    private var _capsHeld = false
+
+    public init(onCapture: @escaping (UInt32, UInt32) -> Void) {
+        self._onCapture = onCapture
+        self._tap = EventTap(self._handle)
+    }
+
+    public var active: Bool { _tap.active }
+
+    /// Start capturing. False when Input Monitoring grant is missing.
+    public func start() -> Bool { _tap.start() }
+
+    /// Stop capturing.
+    public func stop() { _tap.stop() }
+
+    private func _handle(kind: String, code: UInt32, flags: UInt32, _autorepeat: Bool) {
+        if code == CAPS_LOCK_CODE {
+            _capsHeld = kind == "down"
+            return
+        }
+        if kind != "down" || _fired { return }
+        _fired = true
+        _tap.stop()
+
+        var mods = flags & FLAG_PTT_MODS
+        if _capsHeld {
+            mods |= FLAG_CAPS_LOCK
+        }
+        _onCapture(code, mods)
+    }
+}
 #else
 /// Linux stub — push-to-talk requires macOS CGEvent tap.
 public final class PTTMonitor: @unchecked Sendable {

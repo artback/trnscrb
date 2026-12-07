@@ -131,6 +131,13 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         pttItem.target = self
         self.pttItem = pttItem
 
+        let recordPTTItem = dictationMenu.addItem(
+            withTitle: "Record PTT Key…",
+            action: #selector(recordPTTKey(_:)),
+            keyEquivalent: ""
+        )
+        recordPTTItem.target = self
+
         let stopDictItem = dictationMenu.addItem(
             withTitle: "Stop Dictation",
             action: #selector(stopDictation(_:)),
@@ -318,6 +325,44 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         }
     }
 
+    @objc private func recordPTTKey(_ sender: AnyObject?) {
+        let capture = PTTCapture { [weak self] code, mods in
+            guard let self else { return }
+
+            // Build the spec from captured values.
+            let keyName = pttKeyName(code) ?? "keycode:\(code)"
+            let spec = canonicalSpec(keyName: keyName, flags: mods)
+            logger.info("trnscrb.app", "PTT key recorded: \(spec)")
+
+            // Save to settings.
+            Settings.put("dictation_ptt_key", .string(spec))
+
+            DispatchQueue.main.async {
+                self._showNotification(
+                    title: "Trnscrb",
+                    subtitle: "PTT key recorded",
+                    message: "Save as: \(spec)"
+                )
+            }
+        }
+
+        if capture.start() {
+            _showNotification(
+                title: "Trnscrb",
+                subtitle: "Record PTT Key",
+                message: "Press any key combo now (e.g. ctrl+alt+f8)"
+            )
+            logger.info("trnscrb.app", "PTT key capture started")
+        } else {
+            logger.error("trnscrb.app", "PTT key capture failed (missing Input Monitoring grant?)")
+            _showNotification(
+                title: "Trnscrb",
+                subtitle: "PTT capture failed",
+                message: "Grant Input Monitoring in System Settings → Privacy"
+            )
+        }
+    }
+
     @objc private func togglePTT(_ sender: AnyObject?) {
         if pttActive {
             pttMonitor?.stop()
@@ -326,8 +371,8 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             pttItem?.title = "PTT: off"
             logger.info("trnscrb.app", "PTT disabled")
         } else {
-            // Parse PTT key from settings (default: "ctrl+alt+f8")
-            let pttSpec = "ctrl+alt+f8" // TODO: load from settings
+            // Parse PTT key from settings.
+            let pttSpec = Settings.get("dictation_ptt_key")?.string ?? "ctrl+alt+f8"
             guard let pttKey = parsePTTKey(pttSpec) else {
                 logger.error("trnscrb.app", "Invalid PTT key spec: \(pttSpec)")
                 return
