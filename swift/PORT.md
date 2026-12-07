@@ -42,19 +42,17 @@ ties, retention cases) and the Swift tests assert byte equality.
 - `TrnscrbCT2` — C facade (`include/ct2_shim.h`, `ct2_shim.c`) defining the
   CTranslate2 contract: load (cpu/coreml/cuda), transcribe (beam, language,
   initial-prompt hotwords) → timestamped segments + detected language.
-  Stub reports "not built"; `ct2_shim_real.cpp` (links libctranslate2)
-  lands with the release build.
+  `ct2_shim_real.cpp` is the shipped implementation (links libctranslate2).
 - `TrnscrbONNX` — C facade (`include/onnx_shim.h`, `onnx_shim.c`) for the
   ONNX Runtime backend: the tokenized embedding contract (int64 input_ids
   + int32 attention_mask → float vectors) and a generic named-tensor
   run path (float32/int64/int32 in/out) for the diarization models.
-  Stub reports "not built"; the real implementation dlopen()s
-  libonnxruntime and walks the OrtApi table (no link-time dependency,
-  keeps CI green everywhere). Tokenization strategy is decided with the
-  ONNX export batch.
-- `TrnscrbApp/main.swift` — executable entry point. The macOS menu bar,
-  PTT tap, AX paste, and ScreenCaptureKit work lands here, `#if os(macOS)`
-  and compile-only on the user's Mac.
+  Shipped: `onnx_shim_real.c` dlopen()s libonnxruntime and walks the
+  OrtApi table (no link-time dependency). Tokenization via sentencepiece
+  on-device.
+- `TrnscrbApp/main.swift` — executable entry point. macOS menu bar app
+  (recording, dictation, transcription, bookmarks, settings, notifications).
+  `#if os(macOS)` compiles full app; Linux stub keeps CI green.
 
 ## Not yet ported
 
@@ -74,8 +72,7 @@ updates this table.
 
 **Batch B — inference FFI:**
 - ~~`transcriber.py`~~ CTranslate2 C API through `TrnscrbCT2` — **done 2026-12-07**. Real C++ shim (`ct2_shim_real.cpp`) covers WAV read, log-Mel spectrogram, Whisper encode+generate, beam search, language detection. CI wired on `ubuntu-24.04` + `macos-latest` via `pip install ctranslate2`. Stub (`ct2_shim.c`) remains as fallback when the library isn't vendored.
-- `semantic_search.py` → ONNX Runtime over the sentence-transformers ONNX
-  export.
+- ~~`semantic_search.py`~~ ONNX sentence-transformers — **done**. `ONNXVectorIndex` with `.npy` storage, ONNX embed pipeline, `VectorIndex` protocol conformance.
 - `diarizer.py` — the hard Python lock. The Python app runs a pyannote
   pipeline (speaker-diarization-community-1, 3.1 fallback): a segmentation
   model + an embedding model + CPU clustering on top. **Decision (2026-12-05):
@@ -93,10 +90,22 @@ updates this table.
   tokenized-text only) in the same batch.
 - `apple_speech.py` → Apple Speech framework / MLX C API.
 
-**Batch C — macOS shell** (user's Mac only): `menu_bar.py`, `dictation.py`,
-`ptt.py`, `hotkey.py`, `watcher.py`, `recorder.py`, `system_audio.py`,
-`sck_helper.py`, `app_bundle.py`, `app_icon.py`, `icon.py`, `server_http.py`,
-`mcp_server.py`, `enricher.py` (LLM HTTP), `push.py`, `cli.py`.
+**Batch C — macOS shell** (user's Mac only):
+- ~~`menu_bar.py`~~ → **done**. Full menu bar app: start/stop recording,
+  auto-transcribe, dictation (message/brain-dump), bookmarks, settings,
+  elapsed time display, notifications.
+- ~~`recorder.py`~~ → **done**. `Recorder` class: AVAudioEngine mic capture,
+  16kHz mono, 16-bit PCM WAV output, energy timeline.
+- ~~`dictation.py`~~ → **done**. `Dictation` class with message/brain-dump
+  presets, command matching, plain text joining, clipboard paste.
+- `ptt.py`, `hotkey.py` → Push-to-talk (CGEvent tap) — **not yet ported**.
+- `watcher.py`, `system_audio.py`, `sck_helper.py` → System audio capture
+  via ScreenCaptureKit — **not yet ported**.
+- `app_bundle.py`, `app_icon.py`, `icon.py` → .app bundle + icon — **done**
+  (Info.plist, entitlements, build-app.sh, CI .app build + upload).
+- `server_http.py`, `mcp_server.py`, `enricher.py` (LLM HTTP), `push.py`,
+  `cli.py` — **not yet ported** (deferred; HTTP server/MCP/CLI are not
+  needed for the core .app experience).
 
 ## Known divergences
 
@@ -130,7 +139,12 @@ updates this table.
    in `TrnscrbCT2/include/ctranslate2/`. CI installs `ctranslate2` +
    `onnxruntime`; symlinks in `/usr/local/lib` so the linker resolves.
    158 tests, 0 failures.
-3. macOS shell lands; the `.app` runs side-by-side with the Python app,
-   sharing `~/meeting-notes` and `~/.config/trnscrb`.
+3. ~~macOS shell lands; the `.app` runs side-by-side with the Python app,
+   sharing `~/meeting-notes` and `~/.config/trnscrb`.~~ **Done 2026-12-07**:
+   Recorder (AVAudioEngine), Dictation (message/brain-dump), full menu bar
+   app (recording, dictation, transcription, bookmarks, notifications),
+   Info.plist + entitlements + build-app.sh + CI .app build + artifact
+   upload. Core features ready. Remaining: PTT (CGEvent tap), system audio
+   via ScreenCaptureKit, diarizer ONNX impl.
 4. Brew tap + signed `.app` release; Python install path stays for
    contributors (the fixture generator and CI still use Python).
