@@ -45,6 +45,8 @@ public protocol TranscriberBackend {
         initialPrompt: String?
     ) throws -> ASRResult
     func unload()
+    /// Whether the model is currently loaded.
+    var isLoaded: Bool { get }
 }
 
 /// CTranslate2-backed transcriber through the C facade (`TrnscrbCT2`).
@@ -125,7 +127,7 @@ public final class CT2Transcriber: TranscriberBackend, @unchecked Sendable {
     var loadedModel: String? { loadedPath }
 
     /// Whether the CT2 model is currently loaded.
-    var isLoaded: Bool { handle != nil }
+    public var isLoaded: Bool { handle != nil }
 
     static var lastError: String? {
         guard let msg = trnscrb_ct2_last_error() else { return nil }
@@ -140,6 +142,7 @@ public final class MockTranscriber: TranscriberBackend, @unchecked Sendable {
     public var segments: [ASRSegment]
     public var language: String?
     public var transcribeError: TranscriberError?
+    public var isLoaded: Bool { loadedModel.map { !$0.isEmpty } ?? false }
 
     public init(
         segments: [ASRSegment] = [],
