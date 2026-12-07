@@ -133,6 +133,7 @@ Available models (smallest → largest):
 The app requests:
 - **Microphone** — to capture audio for transcription
 - **Input Monitoring** — for push-to-talk (PTT) key recognition
+- **Screen Recording** — for system audio capture (meeting participants)
 
 Grant these in: System Settings → Privacy & Security
 
@@ -151,13 +152,11 @@ Grant these in: System Settings → Privacy & Security
 - Try a smaller model (tiny → base → small)
 
 ### App won't open
-- If you built from source, ensure the code signing is correct:
+- The app is self-signed; macOS will show a warning. Go to System Settings
+  → Privacy & Security and click "Open Anyway".
+- If needed, re-sign locally:
   ```bash
   codesign --force --sign - /Applications/Trnscrb.app
-  ```
-- For distribution, sign with a Developer ID:
-  ```bash
-  codesign --force --sign "Developer ID Application: Your Name" /Applications/Trnscrb.app
   ```
 
 ## CI / Development
@@ -178,8 +177,12 @@ swift test
 ```
 TrnscrbApp/    — macOS menu bar app (AppKit, AVFAudio, ScreenCaptureKit)
 ├── main.swift — @main entry, NSApplicationDelegate, NSStatusItem
-├── Recorder   — AVAudioEngine mic capture, 16kHz mono, 16-bit PCM WAV
-└── Dictation  — message/brain-dump presets, command matching, clipboard
+├── Recorder   — AVAudioEngine mic capture + ScreenCaptureKit system audio
+│              — mixed via ring buffer, 16kHz mono, 16-bit PCM WAV
+├── Dictation  — message/brain-dump presets, command matching, clipboard
+├── PTT*       — push-to-talk: hotkey parsing, state machine, CGEvent tap,
+│              — one-shot key capture (Record PTT Key menu)
+├── SystemAudio — ScreenCaptureKit stream (SCK → ring buffer → Recorder)
 
 TrnscrbCT2/    — CTranslate2 transcription FFI (C++ shim, links libctranslate2)
 ├── ct2_shim_real.cpp — WAV reader, log-Mel, Whisper encode+generate
@@ -203,6 +206,7 @@ TrnscrbCore/   — portable logic (builds on Linux + macOS)
 ├── Glossary        — Whisper hotword biasing, fuzzy correction
 ├── ONNXVectorIndex — incremental vector index with .npy storage
 ├── Diarizer        — speaker diarization protocol (Noop + ONNX impl)
+├── ONNXDiarizer    — pyannote segmentation + embedding via ONNX, CPU clustering
 ├── Backlog         — WAV header finalization, backlog store
 ├── Health          — component health tracking
 ├── Catalog         — model cache management
