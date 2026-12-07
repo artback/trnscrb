@@ -192,6 +192,12 @@ public enum OnnxTensorData: Sendable {
         case .int32(let v): return v.count
         }
     }
+
+    /// Return the float32 array if this tensor holds float data.
+    func asFloat32() -> [Float]? {
+        if case .float32(let v) = self { return v }
+        return nil
+    }
 }
 
 /// One named ONNX tensor. `shape` empty = rank-1 of `data.count`.
