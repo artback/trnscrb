@@ -1,0 +1,250 @@
+#if os(macOS)
+import Foundation
+import AVFAudio
+
+/// Audio sample rate for transcription — matches the CT2 backend.
+public let recordingSampleRate: Double = 16_000
+
+/// Fixed number of channels — mono for local ASR.
+public let recordingChannels: UInt32 = 1
+
+/// Bits per sample for WAV output.
+public let recordingBitsPerSample: UInt32 = 16
+
+/// Trailing silence appended to every recording (seconds).
+/// Helps streaming ASR endpointers finalize the last words.
+public let recordingTrailSilence: Double = 0.6
+
+/// Records microphone audio at 16 kHz mono, writes 16-bit PCM WAV.
+public final class Recorder: @unchecked Sendable {
+    // MARK: - State
+
+    /// Whether audio is currently being captured.
+    public var isRecording: Bool { _running }
+
+    /// Path to the temporary WAV file (valid while recording or after stop).
+    public var outputPath: URL? { _tmpFile }
+
+    /// Attribution timeline: (frame_offset, mic_energy) pairs.
+    public var energyTimeline: [(frame: Int, energy: Float)] {
+        _energyLock.lock()
+        defer { _energyLock.unlock() }
+        return _energyTimeline
+    }
+
+    // MARK: - Audio engine
+
+    private let engine = AVAudioEngine()
+    private let inputNode = AVAudioInputNode()
+    private let _tmpFile: URL
+    private let fileHandle: FileHandle
+    private var _running = false
+    private var _frameCount: Int = 0
+    private var _writingHeader: Bool = true
+    private let _energyLock = NSLock()
+    private var _energyTimeline: [(frame: Int, energy: Float)] = []
+    private let _lock = NSLock()
+
+    /// Create a recorder targeting a temporary file in the given directory.
+    ///
+    /// On ``stop``, the temp file is finalized with a correct WAV header.
+    /// Callers can later transcribe it with ``CT2Transcriber``.
+    public init(tempDirectory: URL = URL(fileURLWithPath: "/tmp")) {
+        let name = "trnscrb-\(UUID().uuidString).wav"
+        self._tmpFile = tempDirectory.appendingPathComponent(name)
+        self.fileHandle = try! FileHandle(forWritingTo: _tmpFile)
+
+        // Write a placeholder header (44 zero bytes) — finalized in ``stop``.
+        _ = fileHandle.write(contentsOf: Data(repeating: 0, count: 44))
+    }
+
+    // MARK: - Public API
+
+    /// Start recording. Returns immediately; audio flows to the temp file.
+    /// Throws when the input device is unavailable.
+    public func start() throws {
+        _lock.lock()
+        defer { _lock.unlock() }
+        guard !_running else { return }
+
+        // Reset state
+        _frameCount = 0
+        _writingHeader = true
+        _energyTimeline = []
+
+        // Configure engine — 16 kHz mono float32.
+        let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: Double(recordingSampleRate),
+            channels: recordingChannels,
+            interleaved: true
+        )!
+
+        // Install tap — called on a background thread.
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
+            self?.onAudio(buffer: buffer)
+        }
+
+        // Prepare and start the engine.
+        engine.prepare()
+        try engine.start()
+        _running = true
+    }
+
+    /// Stop recording and finalize the WAV file. Returns the path.
+    ///
+    /// The placeholder header is replaced with a correct one, and a tail of
+    /// silence (``recordingTrailSilence``) is appended so streaming ASR
+    /// finalizers don't cut mid-utterance.
+    public func stop() -> URL? {
+        _lock.lock()
+        defer { _lock.unlock() }
+        guard _running else { return nil }
+
+        // Graceful drain: keep recording briefly after stop so the last
+        // words aren't cut off. The CT2 transcriber's endpointer handles
+        // trailing silence naturally, so a small tail (0.5 s) is enough.
+        let trailFrames = Int(recordingTrailSilence * Double(recordingSampleRate))
+        let silenceBytes = trailFrames * Int(recordingChannels) * Int(recordingBitsPerSample / 8)
+        let silence = Data(repeating: 0, count: silenceBytes)
+        fileHandle.write(contentsOf: silence)
+        _frameCount += trailFrames
+
+        // Finalize header.
+        _writingHeader = false
+        let dataBytes = _frameCount * Int(recordingChannels) * Int(recordingBitsPerSample / 8)
+        let header = wavHeader(sampleRate: Int(recordingSampleRate),
+                               channels: Int(recordingChannels),
+                               dataBytes: dataBytes)
+        fileHandle.seek(toFileOffset: 0)
+        _ = fileHandle.write(contentsOf: header)
+        fileHandle.close()
+
+        _running = false
+        return _tmpFile
+    }
+
+    /// Create a valid WAV copy of audio captured so far.
+    public func snapshot() -> URL? {
+        _lock.lock()
+        defer { _lock.unlock() }
+        guard !_writingHeader, _frameCount > 0 else { return nil }
+
+        let snap = _tmpFile.deletingPathExtension()
+            .appendingPathExtension("snap.wav")
+        let dataBytes = _frameCount * Int(recordingChannels) * Int(recordingBitsPerSample / 8)
+        let header = wavHeader(sampleRate: Int(recordingSampleRate),
+                               channels: Int(recordingChannels),
+                               dataBytes: dataBytes)
+
+        // Read the data portion and prepend a correct header.
+        let tmpData = try? Data(contentsOf: _tmpFile)
+        if let data = tmpData, data.count >= 44 {
+            let audioData = data.subdata(in: 44..<data.count)
+            let final = header + audioData
+            try? final.write(to: snap)
+            return snap
+        }
+        return nil
+    }
+
+    // MARK: - Audio callback
+
+    private func onAudio(buffer: AVAudioPCMBuffer) {
+        guard !_writingHeader else { return }
+
+        let floatChannelData = buffer.floatChannelData!
+        let channelData = floatChannelData[0]
+        let frameCount = Int(buffer.frameLength)
+
+        // Compute energy (mean-square) for attribution.
+        var energy: Float = 0
+        for i in 0..<frameCount {
+            let sample = abs(channelData[i])
+            energy += sample * sample
+        }
+        energy /= Float(frameCount)
+
+        // Track energy timeline (every block).
+        _energyLock.lock()
+        _energyTimeline.append((frame: _frameCount, energy: energy))
+        _energyLock.unlock()
+
+        // Convert float32 (-1..1) to int16 and write to file.
+        let int16Buffer = UnsafeMutableBufferPointer<Int16>.allocate(capacity: frameCount)
+        for i in 0..<frameCount {
+            let sample = max(-1.0, min(1.0, channelData[i]))
+            int16Buffer[i] = Int16(sample * 32767)
+        }
+
+        _lock.lock()
+        defer { _lock.unlock() }
+        _ = fileHandle.write(contentsOf: Data(bytes: int16Buffer))
+        _frameCount += frameCount
+        int16Buffer.deallocate()
+    }
+
+    // MARK: - WAV header
+
+    /// Build a 44-byte PCM WAV header.
+    private func wavHeader(sampleRate: Int, channels: Int, dataBytes: Int) -> Data {
+        let byteRate = sampleRate * channels * Int(recordingBitsPerSample / 8)
+        let blockAlign = channels * Int(recordingBitsPerSample / 8)
+        var data = Data(capacity: 44)
+
+        // RIFF header
+        data.append(contentsOf: "RIFF".utf8)
+        data.append(Data(bytes: &Int32(dataBytes + 36), count: 4))
+        data.append(contentsOf: "WAVE".utf8)
+
+        // fmt chunk
+        data.append(contentsOf: "fmt ".utf8)
+        data.append(Data(bytes: &Int32(16), count: 4))  // chunk size
+        data.append(Data(bytes: &Int16(1), count: 2))   // PCM format
+        data.append(Data(bytes: &Int16(channels), count: 2))
+        data.append(Data(bytes: &Int32(sampleRate), count: 4))
+        data.append(Data(bytes: &Int32(byteRate), count: 4))
+        data.append(Data(bytes: &Int16(blockAlign), count: 2))
+        data.append(Data(bytes: &Int16(recordingBitsPerSample), count: 2))
+
+        // data chunk
+        data.append(contentsOf: "data".utf8)
+        data.append(Data(bytes: &Int32(dataBytes), count: 4))
+
+        return data
+    }
+}
+
+/// Error type for recorder operations.
+public enum RecorderError: Error, CustomStringConvertible {
+    case noInputDevice
+    case audioEngineFailure(String)
+    case fileWriteError(String)
+
+    public var description: String {
+        switch self {
+        case .noInputDevice: "No audio input device available"
+        case .audioEngineFailure(let msg): "Audio engine failure: \(msg)"
+        case .fileWriteError(let msg): "File write error: \(msg)"
+        }
+    }
+}
+#else
+/// Linux stub — audio capture is macOS-only.
+import Foundation
+public final class Recorder: @unchecked Sendable {
+    public var isRecording: Bool { false }
+    public var outputPath: URL? { nil }
+    public var energyTimeline: [(frame: Int, energy: Float)] { [] }
+
+    public init(tempDirectory: URL = URL(fileURLWithPath: "/tmp")) {}
+    public func start() throws { throw RecorderError.audioEngineFailure("Recorder not available on Linux") }
+    public func stop() -> URL? { nil }
+    public func snapshot() -> URL? { nil }
+}
+
+public enum RecorderError: Error, CustomStringConvertible {
+    case audioEngineFailure(String)
+    public var description: String { "Audio recording not available" }
+}
+#endif

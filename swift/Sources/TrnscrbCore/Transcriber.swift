@@ -124,6 +124,9 @@ public final class CT2Transcriber: TranscriberBackend, @unchecked Sendable {
 
     var loadedModel: String? { loadedPath }
 
+    /// Whether the CT2 model is currently loaded.
+    var isLoaded: Bool { handle != nil }
+
     static var lastError: String? {
         guard let msg = trnscrb_ct2_last_error() else { return nil }
         return String(cString: msg)
