@@ -15,7 +15,63 @@ public let recordingBitsPerSample: UInt32 = 16
 /// Helps streaming ASR endpointers finalize the last words.
 public let recordingTrailSilence: Double = 0.6
 
-/// Records microphone audio at 16 kHz mono, writes 16-bit PCM WAV.
+/// Lock-free ring buffer for mixing system audio into mic capture.
+///
+/// System audio arrives on the ScreenCaptureKit dispatch queue; the mic tap
+/// fires on its own queue. The mixer holds a fixed-size ring so the tap
+/// callback never blocks or allocates.
+private final class AudioMixBuffer {
+    private let ring: UnsafeMutableBufferPointer<Float32>
+    private let capacity: Int
+    private var head = 0  // write position
+    private var tail = 0  // read position
+    private var count = 0
+
+    /// Create a buffer that holds up to `capacity` samples.
+    init(capacity: Int) {
+        self.capacity = capacity
+        self.ring = UnsafeMutableBufferPointer<Float32>.allocate(capacity: capacity)
+    }
+
+    deinit { ring.deallocate() }
+
+    /// Push samples onto the ring. Drops excess samples if full.
+    func push(_ samples: UnsafeBufferPointer<Float32>) {
+        var src = samples
+        while !src.isEmpty && count < capacity {
+            let want = min(src.count, capacity - count)
+            ring.head?.update(from: src.baseAddress!, count: want)
+            ring.head = ring.head?.advanced(by: want)
+            head = (head + want) % capacity
+            src = src.dropFirst(want)
+            count += want
+        }
+    }
+
+    /// Drain up to `frameCount` samples into `dst`.
+    /// Returns how many samples were actually read.
+    @discardableResult
+    func drain(into dst: UnsafeMutableBufferPointer<Float32>, frameCount: Int) -> Int {
+        let want = min(frameCount, count)
+        guard want > 0 else { return 0 }
+        var srcPos = tail
+        var dstPos = 0
+        for _ in 0..<want {
+            dst[dstPos] = ring[srcPos]
+            srcPos = (srcPos + 1) % capacity
+            dstPos += 1
+        }
+        tail = srcPos
+        count -= want
+        return want
+    }
+
+    /// Available samples to drain.
+    var available: Int { count }
+}
+
+/// Records microphone audio at 16 kHz mono, optionally mixes in system
+/// audio from ScreenCaptureKit, writes 16-bit PCM WAV.
 public final class Recorder: @unchecked Sendable {
     // MARK: - State
 
@@ -45,6 +101,10 @@ public final class Recorder: @unchecked Sendable {
     private var _energyTimeline: [(frame: Int, energy: Float)] = []
     private let _lock = NSLock()
 
+    /// System audio mix buffer (1 s of samples ≈ 16 k).
+    private let _mixBuffer = AudioMixBuffer(capacity: 32_000)
+    private var _systemAudioCapture: SystemAudioCapture?
+
     /// Create a recorder targeting a temporary file in the given directory.
     ///
     /// On ``stop``, the temp file is finalized with a correct WAV header.
@@ -56,6 +116,39 @@ public final class Recorder: @unchecked Sendable {
 
         // Write a placeholder header (44 zero bytes) — finalized in ``stop``.
         _ = fileHandle.write(contentsOf: Data(repeating: 0, count: 44))
+    }
+
+    // MARK: - System audio
+
+    /// Start system-audio capture and feed it into the recording stream.
+    ///
+    /// System audio is mixed in-sample with the mic capture. The
+    /// ScreenCaptureKit capture requires the "Screen Recording" permission.
+    /// On Linux this is a no-op.
+    public func startSystemAudio() {
+        #if os(macOS)
+        guard !_running else { return }
+        guard SystemAudioCapture.isSupported else { return }
+
+        let capture = SystemAudioCapture(onChunk: { [weak self] samples in
+            guard let self else { return }
+            self._mixBuffer.push(UnsafeBufferPointer(start: samples.baseAddress, count: samples.count))
+        })
+        do {
+            try capture.start()
+            _systemAudioCapture = capture
+        } catch {
+            TrnscrbLog.shared.warning("System audio capture failed: \(error)")
+        }
+        #else
+        // Linux stub — no system audio capture.
+        #endif
+    }
+
+    /// Stop system-audio capture.
+    public func stopSystemAudio() {
+        _systemAudioCapture?.stop()
+        _systemAudioCapture = nil
     }
 
     // MARK: - Public API
@@ -101,6 +194,9 @@ public final class Recorder: @unchecked Sendable {
         defer { _lock.unlock() }
         guard _running else { return nil }
 
+        // Drain remaining system audio into silence.
+        _mixBuffer.drain(into: UnsafeMutableBufferPointer<Float32>.allocate(capacity: 0), frameCount: 0)
+
         // Graceful drain: keep recording briefly after stop so the last
         // words aren't cut off. The CT2 transcriber's endpointer handles
         // trailing silence naturally, so a small tail (0.5 s) is enough.
@@ -109,6 +205,9 @@ public final class Recorder: @unchecked Sendable {
         let silence = Data(repeating: 0, count: silenceBytes)
         fileHandle.write(contentsOf: silence)
         _frameCount += trailFrames
+
+        // Stop system audio capture.
+        stopSystemAudio()
 
         // Finalize header.
         _writingHeader = false
@@ -170,11 +269,26 @@ public final class Recorder: @unchecked Sendable {
         _energyTimeline.append((frame: _frameCount, energy: energy))
         _energyLock.unlock()
 
-        // Convert float32 (-1..1) to int16 and write to file.
+        // Drain any pending system audio samples.
+        let mixFrameCount = min(frameCount, _mixBuffer.available)
+        var mixSamples: [Float32] = []
+        if mixFrameCount > 0 {
+            mixSamples = [Float32](repeating: 0, count: mixFrameCount)
+            _mixBuffer.drain(
+                into: UnsafeMutableBufferPointer(mixSamples),
+                frameCount: mixFrameCount
+            )
+        }
+
+        // Mix system audio with mic, convert to int16, write.
         let int16Buffer = UnsafeMutableBufferPointer<Int16>.allocate(capacity: frameCount)
         for i in 0..<frameCount {
-            let sample = max(-1.0, min(1.0, channelData[i]))
-            int16Buffer[i] = Int16(sample * 32767)
+            let micSample = channelData[i]
+            let sysSample = mixFrameCount > 0 ? mixSamples[i] : 0
+            // Mix: average the two sources (0.5 each to prevent clipping).
+            let mixed = (micSample + sysSample) * 0.5
+            let clamped = max(-1.0, min(1.0, mixed))
+            int16Buffer[i] = Int16(clamped * 32767)
         }
 
         _lock.lock()
@@ -241,6 +355,8 @@ public final class Recorder: @unchecked Sendable {
     public func start() throws { throw RecorderError.audioEngineFailure("Recorder not available on Linux") }
     public func stop() -> URL? { nil }
     public func snapshot() -> URL? { nil }
+    public func startSystemAudio() {}
+    public func stopSystemAudio() {}
 }
 
 public enum RecorderError: Error, CustomStringConvertible {
