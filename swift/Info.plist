@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- App identification -->
+    <key>CFBundleName</key>
+    <string>Trnscrb</string>
+    <key>CFBundleDisplayName</key>
+    <string>Trnscrb</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.hivenet.trnscrb</string>
+    <key>CFBundleVersion</key>
+    <string>1.0.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleExecutable</key>
+    <string>trnscrb</string>
+
+    <!-- Menu bar only — no dock icon, no windows -->
+    <key>LSUIElement</key>
+    <true/>
+
+    <!-- Supported file types (not relevant for menu bar, but good practice) -->
+    <key>CFBundleDocumentTypes</key>
+    <array/>
+
+    <!-- Minimum macOS version -->
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+
+    <!-- Privacy descriptions — these keys trigger the permission prompts -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Trnscrb needs microphone access to record your voice for transcription.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Trnscrb needs to paste dictation text into the active application.</string>
+</dict>
+</plist>

@@ -41,8 +41,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     /// Background transcription thread.
     private var transcribeThread: Thread?
 
-    /// Whether to show elapsed time next to the icon.
-    private var showDuration = false
+    /// Dictation state.
+    private var dictationMode: DictationPreset?
+    private var dictationStartedAt: Date?
 
     /// Auto-transcribe setting.
     private var autoRecord = false
@@ -55,6 +56,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var voicesItem: NSMenuItem?
     private var openLatestItem: NSMenuItem?
     private var quitItem: NSMenuItem?
+    private var pttItem: NSMenuItem?
 
     override init() {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -123,6 +125,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             keyEquivalent: ""
         )
         pttItem.target = self
+        self.pttItem = pttItem
 
         let stopDictItem = dictationMenu.addItem(
             withTitle: "Stop Dictation",
@@ -208,7 +211,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         logger.info("trnscrb.app", "Recording stopped: \(path.lastPathComponent)")
 
         // Transcribe in background
-        transcribeInThread(path: path)
+        transcribeInThread(path: path, meetingName: "Meeting")
     }
 
     @objc private func toggleAutoRecord(_ sender: AnyObject?) {
@@ -267,22 +270,50 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     // MARK: - Dictation
 
     @objc private func startDictationMessage(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Dictation: message mode")
-        _showNotification(title: "Trnscrb", subtitle: "Dictation", message: "Speak — words will be pasted")
+        guard dictationMode == nil else { return }
+        do {
+            recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
+            try recorder?.start()
+            dictationMode = .message
+            dictationStartedAt = Date()
+            stopItem?.title = "Stop Dictation"
+            _showNotification(title: "Trnscrb", subtitle: "Dictation — Message", message: "Speak into mic — press Stop Dictation to finish")
+            logger.info("trnscrb.app", "Dictation started: message mode")
+        } catch {
+            logger.error("trnscrb.app", "Failed to start dictation: \(error)")
+        }
     }
 
     @objc private func startDictationBrain(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Dictation: brain dump")
-        _showNotification(title: "Trnscrb", subtitle: "Dictation", message: "Speak — words will be saved")
+        guard dictationMode == nil else { return }
+        do {
+            recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
+            try recorder?.start()
+            dictationMode = .brainDump
+            dictationStartedAt = Date()
+            stopItem?.title = "Stop Dictation"
+            _showNotification(title: "Trnscrb", subtitle: "Dictation — Brain Dump", message: "Speak into mic — press Stop Dictation to finish")
+            logger.info("trnscrb.app", "Dictation started: brain dump")
+        } catch {
+            logger.error("trnscrb.app", "Failed to start dictation: \(error)")
+        }
     }
 
     @objc private func stopDictation(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Dictation stopped")
+        guard let mode = dictationMode, let startedAt = dictationStartedAt,
+              let audioPath = recorder?.stop() else { return }
+
+        dictationMode = nil
+        dictationStartedAt = nil
+        stopItem?.title = "Stop Transcribing"
+
+        // Transcribe in background
+        dictationInThread(preset: mode, startedAt: startedAt, audioPath: audioPath)
     }
 
-    // MARK: - Transcription thread
+    // MARK: - Transcription thread (meetings)
 
-    private func transcribeInThread(path: URL) {
+    private func transcribeInThread(path: URL, meetingName: String) {
         let thread = Thread { [weak self] in
             guard let self else { return }
 
@@ -313,7 +344,6 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 }
 
                 // Format and save transcript
-                let meetingName = path.deletingPathExtension().lastPathComponent
                 let transcript = Transcript.formatMeeting(
                     segments: segments,
                     startedAt: self.startedAt ?? Date(),
@@ -327,8 +357,23 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 // Cleanup temp audio
                 try? FileManager.default.removeItem(at: path)
 
+                DispatchQueue.main.async {
+                    self._showNotification(
+                        title: "Trnscrb",
+                        subtitle: "Transcript saved",
+                        message: meetingName
+                    )
+                }
+
             } catch {
                 self.logger.error("trnscrb.app", "Transcription failed: \(error)")
+                DispatchQueue.main.async {
+                    self._showNotification(
+                        title: "Trnscrb",
+                        subtitle: "Transcription failed",
+                        message: "\(error)"
+                    )
+                }
             }
 
             // Reset to idle after transcription
@@ -343,6 +388,45 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         thread.qualityOfService = .utility
         thread.start()
         transcribeThread = thread
+    }
+
+    // MARK: - Dictation thread
+
+    private func dictationInThread(preset: DictationPreset, startedAt: Date, audioPath: URL) {
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+
+            let result = Dictation.finish(
+                preset: preset,
+                startedAt: startedAt,
+                audioPath: audioPath,
+                transcriber: self.transcriber,
+                storage: self.storage,
+                saveNote: preset == .brainDump
+            )
+
+            if !result.plain.isEmpty {
+                if preset == .message {
+                    self._showNotification(
+                        title: "Trnscrb",
+                        subtitle: "Dictation — Message",
+                        message: result.plain.prefix(100) + (result.plain.count > 100 ? "…" : "")
+                    )
+                } else {
+                    self._showNotification(
+                        title: "Trnscrb",
+                        subtitle: "Dictation — Brain Dump",
+                        message: result.path ?? "Saved"
+                    )
+                }
+                self.logger.info("trnscrb.app", "Dictation: \(result.plain.prefix(80))")
+            } else {
+                self.logger.error("trnscrb.app", "Dictation produced no text")
+            }
+        }
+        thread.name = "trnscrb-dictation"
+        thread.qualityOfService = .userInitiated
+        thread.start()
     }
 
     // MARK: - Timer
