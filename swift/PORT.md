@@ -3,6 +3,35 @@
 Map of `trnscrb/*.py` (21k LOC) to the Swift port, what is done, what is
 left, and how the cutover happens.
 
+## Installation
+
+### Linux (`.deb`)
+
+```bash
+# Build (requires CT2 runtime at /usr/local/lib)
+swift/build-deb.sh 1.0.0
+
+# Install
+sudo dpkg -i build/trnscrb-server_1.0.0_amd64.deb
+
+# Run
+trnscrb-server --host 0.0.0.0 --port 8765 --token <secret>
+```
+
+### macOS (`.app`)
+
+```bash
+swift/build-app.sh              # build + self-sign
+open build/Trnscrb.app          # menu bar app
+```
+
+### Python (development / fixture generation)
+
+```bash
+pip install -e .                # editable install
+python -m pytest                # run tests
+```
+
 ## What is ported
 
 `Sources/TrnscrbCore/` — portable logic, builds and tests on Linux and macOS.
@@ -29,6 +58,7 @@ left, and how the cutover happens.
 | `health.py` | `Health.swift` | Done. Component store (ok/failure runs, `failing_since`), `describe` strings, `should_notify` matrix, `note_start`/`note_healthy_uptime` crash-loop window, `unhealthy`. |
 | `single_instance.py` | `SingleInstance.swift` | Done. Lock-file pid liveness + stale-lock takeover. |
 | `backlog.py` | `Backlog.swift` | Done. `finalize_wav_header` (RIFF bytes byte-exact), backlog store; the transcription orchestration runs behind `TranscriberBackend`. |
+| `server_http.py` + `mcp_server.py` | `TrnscrbServer/main.swift` | Done. SwiftNIO HTTP server: REST endpoints (`/api/health`, `/api/transcripts`, `/api/transcript/{id}`, `/api/transcript`, `/api/action-items`), MCP capabilities (`/mcp`), bearer-token auth (`--token` / `TRNSCRB_SERVER_TOKEN`), CORS. Bundles CTranslate2 runtime in `.deb` via `swift/build-deb.sh`. Compiles + runs on Linux and macOS. |
 | ASR/ONNX FFI | `Transcriber.swift` | CT2 real FFI done. `CT2Transcriber` links `ct2_shim_real.cpp` (libctranslate2) with WAV reader, log-Mel spectrogram, Whisper encode+generate via `WhisperReplica`. ONNX shim done (dlopen+OrtApi). CTranslate2 headers vendored in `TrnscrbCT2/include/`. CI installs `ctranslate2` wheel on Linux+macOS. `ONNXSession` (tokenized `embed` path + generic named-tensor `run` for the diarization models), `MockTranscriber`. Real C implementations (`ct2_shim_real.cpp`, `onnx_shim_real.c` via dlopen+OrtApi) land with the release builds; the package ships the "not built" stubs so every platform builds and tests green. |
 | `diarizer.py` (seam) | `Diarizer.swift` | Protocol done. `DiarizationSegment`, `DiarizerBackend`, `NoopDiarizer` (degrades like the Python app without pyannote). The ONNX implementation (pyannote segmentation + embedding exports through `ONNXSession`'s generic run, CPU clustering in Swift) lands with the export batch. |
 
@@ -106,8 +136,13 @@ updates this table.
   → `.icns` via `iconutil`. Menu bar PNGs (mic.png / mic_active.png) also
   generated. Integrated into `build-app.sh` as step 2b.
 - ~~`server_http.py`, `mcp_server.py`, `enricher.py` (LLM HTTP), `push.py`,
-  `cli.py`~~ — Deferred. HTTP server/MCP/CLI are not needed for the core
-  .app experience; can be added later.
+  `cli.py`~~ — **Done 2026-12-07**. `TrnscrbServer`: headless HTTP server
+  with SwiftNIO, REST endpoints (`/api/health`, `/api/transcripts`,
+  `/api/transcript/{id}`, `/api/transcript`, `/api/action-items`,
+  `/api/action-items`), MCP capabilities endpoint (`/mcp`), bearer-token
+  auth (`--token` / `TRNSCRB_SERVER_TOKEN`), CORS. Bundled with
+  CTranslate2 runtime in a .deb package (`swift/build-deb.sh`).
+  Compiles and runs on Linux (Swift 6.0.3); macOS compatible.
 
 ## Known divergences
 
@@ -155,3 +190,8 @@ updates this table.
     0 failures.
 5. Brew tap + signed `.app` release; Python install path stays for
     contributors (the fixture generator and CI still use Python).
+6. ~~Headless server + .deb package.~~ **Done 2026-12-07**: `TrnscrbServer`
+    compiles on Linux, runs headless HTTP server with REST + MCP endpoints,
+    bundles CTranslate2 runtime lib, ships as installable .deb via
+    `swift/build-deb.sh`. End-to-end verified: `dpkg -i` → `trnscrb-server
+    --port 8765` → all endpoints respond.
