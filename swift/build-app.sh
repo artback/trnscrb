@@ -133,6 +133,7 @@ RUNTIME_LIBS="${TRNSCRB_RUNTIME_LIBS:-/usr/local/lib}"
 CT2_LIB_FILE=""
 for candidate in \
     "${RUNTIME_LIBS}"/ctranslate2.libs/libctranslate2* \
+    "${RUNTIME_LIBS}"/ctranslate2/.dylibs/libctranslate2* \
     "${RUNTIME_LIBS}"/libctranslate2*; do
     if [[ -f "${candidate}" ]]; then
         CT2_LIB_FILE="${candidate}"

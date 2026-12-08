@@ -1,16 +1,20 @@
-# Bottle CI: build the precompiled keg once per version and ship it as a
-# GitHub Release asset, so a plain `brew install trnscrb-server` downloads
-# compiled code instead of building from source (~2 min, needs a toolchain).
+# Bottle CI: build the precompiled kegs once per version and ship them as
+# GitHub Release assets, so a plain `brew install` downloads compiled code
+# instead of building from source.
 #
-# Self-hosted runner (kramer), two reasons:
+# bottle-linux: self-hosted runner (kramer), two reasons:
 #   - the keg links against the build host's glibc, so the bottle must be
 #     built on a host old enough for the targets (Debian 12 = glibc 2.36);
 #     the job refuses to run on a newer glibc.
 #   - GitHub-hosted runners for this account have been billing-blocked.
 #
-# Flow: install brew at the standard prefix -> brew install --build-bottle ->
-# brew bottle --json (sha256 + cellar + tab) -> upload the tarball to the
-# release root_url -> merge the bottle block into the tap formula and push.
+# bottle-macos: hosted macos-15 — the formula build needs a runner whose
+#   sandbox-exec still works for unprivileged users (macOS 26 refuses it).
+#
+# Flow: install brew -> brew install --build-bottle -> brew bottle --json
+# (sha256 + cellar + tab) -> upload the tarball to the release root_url ->
+# merge the bottle block into the tap formula and push. The two jobs run
+# in series so their tap pushes cannot race.
 name: Bottles
 
 on:
@@ -96,3 +100,53 @@ jobs:
           git -C "$TAP" commit -am "bottle: trnscrb-server ${{ inputs.version }} (x86_64_linux)"
           git -C "$TAP" push origin HEAD:main
           echo "tap formula updated; 'brew install trnscrb-server' now pours the bottle"
+
+  bottle-macos:
+    needs: [bottle-linux] # serialize the two tap pushes
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the bottle
+        run: |
+          set -e
+          eval "$(brew shellenv)"
+          brew tap artback/trnscrb
+          brew trust artback/trnscrb
+          # --build-bottle: build as a relocatable keg (the app formula is
+          # cellar :any_skip_relocation — the .app is self-contained).
+          brew install --build-bottle trnscrb
+          brew bottle --json /tmp/bottle.json \
+            --root-url "https://github.com/artback/trnscrb/releases/download/v${{ inputs.version }}" \
+            trnscrb
+          BOTTLE=$(find "$(brew --prefix)" -name "trnscrb--*.bottle*.tar.gz" | head -1)
+          test -n "$BOTTLE" || { echo "bottle tarball not found"; exit 1; }
+          echo "bottle: $BOTTLE ($(du -h "$BOTTLE" | cut -f1))"
+          echo "BOTTLE_PATH=$BOTTLE" >> "$GITHUB_ENV"
+
+      - name: Upload the bottle to the release and merge the formula block
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="v${{ inputs.version }}"
+          eval "$(brew shellenv)"
+          # The release hosts the bottle: create it on the version tag if
+          # the release flow has not created it already.
+          if ! gh release view "$TAG" -R artback/trnscrb >/dev/null 2>&1; then
+            gh release create "$TAG" -R artback/trnscrb \
+              --target "$TAG" --title "$TAG" --notes "trnscrb $TAG"
+          fi
+          gh release upload "$TAG" "$BOTTLE_PATH" -R artback/trnscrb --clobber
+          # Merge the generated bottle block (sha256 + cellar) into the tap
+          # formula — --merge resolves the formula from the tap checkout the
+          # bottle build used.
+          brew bottle --merge /tmp/bottle.json --write --no-commit
+          TAP="$(brew --prefix)/Homebrew/Library/Taps/artback/homebrew-trnscrb"
+          git -C "$TAP" config user.name "trnscrb-bottles"
+          git -C "$TAP" config user.email "bot@users.noreply.github.com"
+          git -C "$TAP" commit -am "bottle: trnscrb ${{ inputs.version }} (macos)"
+          git -C "$TAP" push origin HEAD:main
+          echo "tap formula updated; 'brew install trnscrb' now pours the bottle"

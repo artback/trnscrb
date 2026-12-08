@@ -268,7 +268,9 @@ trnscrb_ct2_model* trnscrb_ct2_load(const char* model_path, const char* device) 
             else if (d == "cuda") dev = ctranslate2::Device::CUDA;
             else if (d == "metal" || d == "mps") {
 #ifdef __APPLE__
-                dev = ctranslate2::Device::METAL;
+                // The vendored CTranslate2 header (4.9.x generation) spells
+                // the Apple-Silicon enumerator MPS; newer releases renamed it.
+                dev = ctranslate2::Device::MPS;
 #else
                 dev = ctranslate2::Device::CPU;
 #endif

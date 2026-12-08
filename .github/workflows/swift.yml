@@ -33,21 +33,19 @@ jobs:
           mkdir -p whl
           unzip -q -o ct2.whl -d whl
           unzip -q -o ort.whl -d whl
-          # Find the .so files — pip install places them at site-packages/
+          # Hand the wheel's lib dir straight to the linker: Package.swift
+          # reads TRNSCRB_CT2_LIB_DIR for its -L path (no /usr/local write
+          # needed, and the runner user cannot write there anyway). The test
+          # binary links the CT2 shim, so the loader needs the same dir at
+          # run time too — the CT2 .so and its gomp dep sit side by side in
+          # ctranslate2.libs/.
           ONNX_SO=$(find whl -path "*/onnxruntime/capi/libonnxruntime.so.*" | head -1)
-          CT2_LIB=$(find whl -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" | head -1)
-          # Link into /usr/local/lib so the linker (-L/usr/local/lib) finds it
-          if [ -n "$CT2_LIB" ]; then
-            mkdir -p /usr/local/lib
-            ln -sf "$CT2_LIB" /usr/local/lib/libctranslate2-f05ccfd2.so
-            # Also link the gomp dependency
-            GOMP=$(dirname "$CT2_LIB")/libgomp-e985bcbb.so.1.0.0
-            [ -f "$GOMP" ] && cp "$GOMP" /usr/local/lib/
-          fi
+          CT2_DIR=$(find whl -type d -name "ctranslate2.libs" | head -1)
+          test -f "$CT2_DIR/libctranslate2-f05ccfd2.so.4.9.2" \
+            || { echo "ctranslate2 runtime missing from wheel"; exit 1; }
           echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
-          if [ -n "$CT2_LIB" ]; then
-            echo "TRNSCRB_CT2_LIB=$(dirname "$CT2_LIB")" >> "$GITHUB_ENV"
-          fi
+          echo "TRNSCRB_CT2_LIB_DIR=$CT2_DIR" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$CT2_DIR:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
       - name: Build
         run: swift build
         working-directory: swift
@@ -56,7 +54,10 @@ jobs:
         working-directory: swift
 
   macos:
-    runs-on: macos-latest
+    # macos-15 (Sequoia): macos-latest (Tahoe, macOS 26) refuses
+    # unprivileged sandbox-exec (sandbox_apply: Operation not permitted),
+    # which breaks sandboxed tooling in the build.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
@@ -75,17 +76,25 @@ jobs:
           mkdir -p whl
           unzip -q -o ct2.whl -d whl
           unzip -q -o ort.whl -d whl
-          # macOS: CT2 is a .dylib, ONNX runtime is also a .dylib
-          CT2_LIB=$(find whl -path "*/ctranslate2.libs/*.dylib" | head -1)
+          # macOS wheel: the dylib sits under ctranslate2/.dylibs/. The
+          # linker looks for the auditwheel name (libctranslate2-f05ccfd2),
+          # so hand it a dir with symlinks of exactly that name (both the
+          # .dylib and .so spellings ld64 may try).
+          CT2_LIB=$(find whl -path "*/ctranslate2/.dylibs/libctranslate2*.dylib" | head -1)
           ONNX_SO=$(find whl -path "*/onnxruntime/capi/*.dylib" | head -1)
-          if [ -n "$CT2_LIB" ]; then
-            mkdir -p /usr/local/lib
-            ln -sf "$CT2_LIB" /usr/local/lib/libctranslate2-f05ccfd2.so
-          fi
+          CT2_LINK="$PWD/ct2-link"
+          mkdir -p "$CT2_LINK"
+          ln -sf "$CT2_LIB" "$CT2_LINK/libctranslate2-f05ccfd2.dylib"
+          ln -sf "$CT2_LIB" "$CT2_LINK/libctranslate2-f05ccfd2.so"
+          # The wheel's dylib carries an absolute auditwheel install name
+          # (/DLC/ctranslate2/.dylibs/libctranslate2.4.9.2.dylib); the test
+          # binary links the CT2 shim, so create that path for the loader.
+          sudo mkdir -p /DLC/ctranslate2/.dylibs
+          sudo cp "$CT2_LIB" /DLC/ctranslate2/.dylibs/libctranslate2.4.9.2.dylib
           echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
-          if [ -n "$CT2_LIB" ]; then
-            echo "TRNSCRB_CT2_LIB=$(dirname "$CT2_LIB")" >> "$GITHUB_ENV"
-          fi
+          echo "TRNSCRB_CT2_LIB_DIR=$CT2_LINK" >> "$GITHUB_ENV"
+          # build-app.sh looks for the runtime libs here to bundle them.
+          echo "TRNSCRB_RUNTIME_LIBS=$PWD/whl" >> "$GITHUB_ENV"
       - name: Build
         run: swift build
         working-directory: swift
@@ -131,7 +140,10 @@ jobs:
   # The Homebrew path, macOS side: build the .app from the formula
   # (wheel extraction, dylib bundling, ad-hoc codesign) and verify it.
   brew-macos:
-    runs-on: macos-latest
+    # macos-15: brew 7 sandboxes formula builds with sandbox-exec, and
+    # macOS 26 (Tahoe) refuses unprivileged sandbox_apply — see the macos
+    # job's note.
+    runs-on: macos-15
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:

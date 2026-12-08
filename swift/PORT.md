@@ -72,6 +72,10 @@ Formula notes (each fought a brew/Linuxbrew interaction):
 - `install_p` moves its sources (`FileUtils.mv`) — anything that must be
   read again after `bin.install` (the closure BFS) is seeded from the
   installed keg copy, not the build dir
+- brew 7 sandboxes formula builds with `sandbox-exec`; macOS 26 (Tahoe)
+  refuses unprivileged `sandbox_apply` (Operation not permitted) — the CI
+  `macos`/`brew-macos` jobs pin `macos-15`; on a Tahoe Mac, install the
+  bottle (pouring does not run the formula build)
 
 ### Linux (`.deb`)
 
@@ -92,6 +96,12 @@ trnscrb-server --host 0.0.0.0 --port 8765 --token <secret>
 swift/build-app.sh              # build + self-sign
 open build/Trnscrb.app          # menu bar app
 ```
+
+CT2/ONNX come from the pinned wheels (same as the formula): the macOS
+wheel keeps its dylib under `ctranslate2/.dylibs/` with the absolute
+auditwheel install name `/DLC/...` (`build-app.sh` rewrites the bundled
+copy via `install_name_tool`). The CT2 4.9.x C++ header spells the
+Apple-Silicon device enumerator `MPS` (newer releases renamed it).
 
 ### Python (development / fixture generation)
 
