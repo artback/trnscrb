@@ -44,7 +44,9 @@ class TrnscrbServer < Formula
     if OS.linux?
       tc = nil
       resource("swift-toolchain").stage do
-        tc = Pathname(Dir.pwd) / "swift-6.0.3-RELEASE-debian12"
+        # Homebrew chdirs into the tarball's single top-level dir, so the
+        # cwd here is already the toolchain root.
+        tc = Pathname(Dir.pwd)
       end
       ENV["PATH"] = "#{tc}/usr/bin:#{ENV["PATH"]}"
       swift_bin = tc / "usr/bin/swift"
