@@ -56,6 +56,8 @@ class TrnscrbServer < Formula
   end
 
   def install
+    require "fileutils"
+
     # ── Swift toolchain: Xcode CLT on macOS, bundled tarball on Linux ─
     # Homebrew's superenv shims resolve a bare `swift` to a brew keg that
     # does not exist, so invoke the toolchain by absolute path.
@@ -63,9 +65,12 @@ class TrnscrbServer < Formula
     if OS.linux?
       tc = nil
       resource("swift-toolchain").stage do
-        # Homebrew chdirs into the tarball's single top-level dir, so the
-        # cwd here is already the toolchain root.
-        tc = Pathname(Dir.pwd)
+        # Homebrew chdirs into the tarball's single top-level dir, but
+        # deletes the whole staging dir when this block ends — so move
+        # the toolchain into buildpath (same /var/tmp tree, hence an
+        # instant rename) before the block returns.
+        tc = buildpath / "toolchain"
+        FileUtils.mv(Pathname(Dir.pwd), tc)
       end
       ENV["PATH"] = "#{tc}/usr/bin:#{ENV["PATH"]}"
       # The superenv shims on the build PATH (ld, git, ...) exec brew's
@@ -97,7 +102,6 @@ class TrnscrbServer < Formula
     ct2_main = whl_root.glob("ctranslate2.libs/lib*")
                        .find { |l| l.basename.to_s.start_with?("libctranslate2") }
     raise "ctranslate2 library not found in wheel" if ct2_main.nil?
-    require "fileutils"
     FileUtils.ln_s(ct2_main, link_dir / "libctranslate2-f05ccfd2.so")
 
     # ── Host libs the toolchain itself loads (ld.lld → libxml2) ──────
