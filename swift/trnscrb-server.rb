@@ -140,6 +140,12 @@ class TrnscrbServer < Formula
     # 2.38, which this glibc-2.36 host cannot satisfy. The binary targets
     # the host, so link against the host's C++ runtime instead.
     ENV.delete("HOMEBREW_LIBRARY_PATHS")
+    # Superenv's HOMEBREW_RPATH_PATHS (the keg's lib, brew's gcc lib dir,
+    # and the prefix's lib) is injected as -rpath entries by the ld shims;
+    # the gcc one makes the binary load a libstdc++.so.6 built against
+    # glibc 2.38. The binary is self-contained via the rpaths set at
+    # link time, so drop the whole set.
+    ENV.delete("HOMEBREW_RPATH_PATHS")
     ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
     swift_dir = buildpath / "swift"
     # The rpaths to the bundled runtimes are set at link time: the
@@ -232,6 +238,8 @@ class TrnscrbServer < Formula
 
   test do
     assert_predicate bin / "trnscrb-server", :executable?
-    assert_match "trnscrb-server", shell_output("#{bin}/trnscrb-server --help 2>&1")
+    # Match the usage line itself: a loader failure also mentions the
+    # binary name (in its error) and must not count as a pass.
+    assert_match /Usage: trnscrb-server/, shell_output("#{bin}/trnscrb-server --help 2>&1")
   end
 end
