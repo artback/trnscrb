@@ -135,6 +135,12 @@ class TrnscrbServer < Formula
     # toolchain's own clang is used.
     ENV.delete("CC")
     ENV.delete("CXX")
+    # Superenv also adds brew's gcc lib dir to HOMEBREW_LIBRARY_PATHS
+    # (HOMEBREW_CC=gcc-16); the ld shims inject it as -L into every link,
+    # so -lstdc++ resolves to brew's libstdc++.so — built against glibc
+    # 2.38, which this glibc-2.36 host cannot satisfy. The binary targets
+    # the host, so link against the host's C++ runtime instead.
+    ENV.delete("HOMEBREW_LIBRARY_PATHS")
     ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
     swift_dir = buildpath / "swift"
     Dir.chdir(swift_dir) do
