@@ -107,7 +107,7 @@ public final class PTTCapture: @unchecked Sendable {
 
     public init(onCapture: @escaping (UInt32, UInt32) -> Void) {
         self._onCapture = onCapture
-        self._tap = EventTap(self._handle)
+        self._tap = EventTap(callback: self._handle)
     }
 
     public var active: Bool { _tap?.active ?? false }
