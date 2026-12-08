@@ -2,13 +2,21 @@
 # GitHub Release assets, so a plain `brew install` downloads compiled code
 # instead of building from source.
 #
-# bottle-linux: this repo's self-hosted runner (the Debian 12 box),
-#   because the keg links against the build host's glibc, so the bottle
-#   must be built on a host old enough for the targets (Debian 12 =
-#   glibc 2.36); the job refuses to run on a newer glibc.
+# bottle-linux: needs a self-hosted Linux runner registered on THIS repo
+#   (runners are per-repo), because the keg links against the build host's
+#   glibc, so the bottle must be built on a host old enough for the
+#   targets (Debian 12 = glibc 2.36); the job refuses a newer glibc.
+#   The account cannot create runner registrations via the API (POST
+#   /actions/runners 404s even with GITHUB_TOKEN), so the registration is
+#   a UI step: Settings -> Actions -> Runners. The 0.9.2 server bottle was
+#   hand-built on the Debian 12 box and published by hand (bottle tarball
+#   = plain tar of the --build-bottle keg; upload to the release; add the
+#   bottle do block with root_url + sha256 to the tap formula).
 #
-# bottle-macos: hosted macos-15 — the formula build needs a runner whose
-#   sandbox-exec still works for unprivileged users (macOS 26 refuses it).
+# bottle-macos: hosted macos-14 — the formula build must run where
+#   unprivileged sandbox-exec works (brew 7's build sandbox; the newer
+#   hosted macOS images refuse sandbox_apply: Operation not permitted, and
+#   no env var disables the macOS build sandbox).
 #
 # Flow: install brew -> brew install --build-bottle -> brew bottle --json
 # (sha256 + cellar + tab) -> upload the tarball to the release root_url ->
@@ -70,7 +78,7 @@ jobs:
           brew bottle --json /tmp/bottle.json \
             --root-url "https://github.com/artback/trnscrb/releases/download/v${{ inputs.version }}" \
             trnscrb-server
-          BOTTLE=$(find /home/linuxbrew/.linuxbrew -name "trnscrb-server--*.bottle*.tar.gz" | head -1)
+          BOTTLE=$(find /home/linuxbrew/.linuxbrew -name "trnscrb-server-*.bottle*.tar.gz" | head -1)
           test -n "$BOTTLE" || { echo "bottle tarball not found"; exit 1; }
           echo "bottle: $BOTTLE ($(du -h "$BOTTLE" | cut -f1))"
           echo "BOTTLE_PATH=$BOTTLE" >> "$GITHUB_ENV"
@@ -83,10 +91,13 @@ jobs:
           TAG="v${{ inputs.version }}"
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           # The release hosts the bottle: create it on the version tag if
-          # the release flow has not created it already.
+          # the release flow has not created it already. No --target: the
+          # v0.9.x tags are not resolvable as a target_commitish via the
+          # API (they are absent from the tag index), and a tag_name alone
+          # defaults the target to the default branch.
           if ! gh release view "$TAG" -R artback/trnscrb >/dev/null 2>&1; then
             gh release create "$TAG" -R artback/trnscrb \
-              --target "$TAG" --title "$TAG" --notes "trnscrb $TAG"
+              --title "$TAG" --notes "trnscrb $TAG"
           fi
           gh release upload "$TAG" "$BOTTLE_PATH" -R artback/trnscrb --clobber
           # Merge the generated bottle block (sha256 + cellar) into the tap
@@ -102,7 +113,9 @@ jobs:
 
   bottle-macos:
     needs: [bottle-linux] # serialize the two tap pushes
-    runs-on: macos-15
+    # macos-14: see the header — the build sandbox needs an image where
+    # unprivileged sandbox-exec still works.
+    runs-on: macos-14
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
@@ -120,7 +133,7 @@ jobs:
           brew bottle --json /tmp/bottle.json \
             --root-url "https://github.com/artback/trnscrb/releases/download/v${{ inputs.version }}" \
             trnscrb
-          BOTTLE=$(find "$(brew --prefix)" -name "trnscrb--*.bottle*.tar.gz" | head -1)
+          BOTTLE=$(find "$(brew --prefix)" -name "trnscrb-*.bottle*.tar.gz" | head -1)
           test -n "$BOTTLE" || { echo "bottle tarball not found"; exit 1; }
           echo "bottle: $BOTTLE ($(du -h "$BOTTLE" | cut -f1))"
           echo "BOTTLE_PATH=$BOTTLE" >> "$GITHUB_ENV"
@@ -133,10 +146,11 @@ jobs:
           TAG="v${{ inputs.version }}"
           eval "$(brew shellenv)"
           # The release hosts the bottle: create it on the version tag if
-          # the release flow has not created it already.
+          # the release flow has not created it already. No --target (see
+          # the bottle-linux step).
           if ! gh release view "$TAG" -R artback/trnscrb >/dev/null 2>&1; then
             gh release create "$TAG" -R artback/trnscrb \
-              --target "$TAG" --title "$TAG" --notes "trnscrb $TAG"
+              --title "$TAG" --notes "trnscrb $TAG"
           fi
           gh release upload "$TAG" "$BOTTLE_PATH" -R artback/trnscrb --clobber
           # Merge the generated bottle block (sha256 + cellar) into the tap
