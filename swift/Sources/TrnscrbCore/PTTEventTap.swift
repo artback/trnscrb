@@ -71,7 +71,7 @@ public final class PTTMonitor: @unchecked Sendable {
         self.state = PTTState(key: key)
         self._onStart = onStart
         self._onStop = onStop
-        self._tap = EventTap(callback: self._handle)
+        self._tap = nil
     }
 
     public func start() -> Bool { _tap?.start() ?? false }
@@ -107,7 +107,7 @@ public final class PTTCapture: @unchecked Sendable {
 
     public init(onCapture: @escaping (UInt32, UInt32) -> Void) {
         self._onCapture = onCapture
-        self._tap = EventTap(callback: self._handle)
+        self._tap = nil
     }
 
     public var active: Bool { _tap?.active ?? false }
