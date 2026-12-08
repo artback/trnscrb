@@ -13,10 +13,13 @@
 #   = plain tar of the --build-bottle keg; upload to the release; add the
 #   bottle do block with root_url + sha256 to the tap formula).
 #
-# bottle-macos: hosted macos-14 — the formula build must run where
-#   unprivileged sandbox-exec works (brew 7's build sandbox; the newer
-#   hosted macOS images refuse sandbox_apply: Operation not permitted, and
-#   no env var disables the macOS build sandbox).
+# bottle-macos: hosted macos-15 (the only macOS configuration this
+#   account's runners support — macos-14 is "not supported" and is
+#   cancelled before a runner is assigned). The formula build is expected
+#   to fail there: every hosted image refuses unprivileged sandbox_apply
+#   (brew 7's build sandbox; no env var disables it). The job is kept,
+#   continue-on-error, as the documented path — a self-hosted macOS
+#   runner is what would actually make it pass.
 #
 # Flow: install brew -> brew install --build-bottle -> brew bottle --json
 # (sha256 + cellar + tab) -> upload the tarball to the release root_url ->
@@ -113,9 +116,12 @@ jobs:
 
   bottle-macos:
     needs: [bottle-linux] # serialize the two tap pushes
-    # macos-14: see the header — the build sandbox needs an image where
-    # unprivileged sandbox-exec still works.
-    runs-on: macos-14
+    # See the header: macos-15 is the only supported configuration, and
+    # the formula build is expected to fail there (sandbox_apply EPERM).
+    # continue-on-error so the Linux bottle's tap push is not blocked; a
+    # self-hosted macOS runner would make this job pass.
+    runs-on: macos-15
+    continue-on-error: true
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:

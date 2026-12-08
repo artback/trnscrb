@@ -63,10 +63,13 @@ jobs:
         working-directory: swift
 
   macos:
-    # macos-15 (Sequoia): pinned rather than macos-latest (Tahoe, macOS 26),
-    # which is untested for this toolchain; the sandbox-exec issue that
-    # rules out the hosted runner for brew's formula build (see brew-macos)
-    # does not affect plain swift builds.
+    # macos-15 (Sequoia): the only macOS configuration this account's hosted
+    # runners support (macos-14 is "not supported" — jobs are cancelled
+    # before a runner is assigned; macos-latest/Tahoe is untested for this
+    # toolchain). macOS runner capacity is scarce: jobs queued longer than
+    # ~15 minutes are cancelled, so rerun the macos job if that happens.
+    # brew's formula-build sandbox (EPERM here) does not affect plain
+    # swift builds — see the brew-macos note below.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -155,30 +158,17 @@ jobs:
           curl -sf -H "Authorization: Bearer testtoken" http://127.0.0.1:18463/api/health | grep -q trnscrb-server
           kill %1
 
-  # The Homebrew path, macOS side: build the .app from the formula
-  # (wheel extraction, dylib bundling, ad-hoc codesign) and verify it.
-  brew-macos:
-    # macos-14: brew 7 sandboxes formula builds with sandbox-exec, and the
-    # unprivileged sandbox_apply is refused (Operation not permitted) on the
-    # newer hosted macOS images. No env var disables the macOS build sandbox
-    # (HOMEBREW_AVOID_NESTED_SANDBOXING rejects the default prefix), so try
-    # the older image, where sandbox-exec still works for regular users.
-    runs-on: macos-14
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-    steps:
-      - name: Install Trnscrb.app via Homebrew
-        run: |
-          brew tap artback/trnscrb
-          brew trust artback/trnscrb
-          brew install --build-from-source trnscrb
-          brew test trnscrb
-      - name: Verify the installed .app
-        run: |
-          app="$(brew --prefix)/Trnscrb.app"
-          test -x "$app/Contents/MacOS/Trnscrb"
-          codesign --verify --verbose=2 "$app"
-          otool -L "$app/Contents/MacOS/Trnscrb" | grep -q "Resources/libs/libctranslate2.dylib"
+  # No brew-macos job: formula builds sandbox themselves (brew 7), and the
+# hosted macOS runners cannot run that sandbox for this account:
+#   - macos-14: "configuration 'macos-14-arm64-us-default' is not
+#     supported" — the job is cancelled before a runner is assigned
+#   - macos-15 (the only supported config): unprivileged sandbox_apply is
+#     refused (Operation not permitted), and no env var disables the
+#     macOS build sandbox (HOMEBREW_AVOID_NESTED_SANDBOXING only covers
+#     nested sandboxes and rejects the default prefix)
+# So the .app formula-build path is verified on real user Macs (where
+# brew's sandbox works), not in CI. The macos job above still builds and
+# tests the app from source, which is the part that can regress.
 
   # Regenerate the golden fixtures and fail if they drift — catches changes
   # to the Python implementation that invalidate committed fixtures.

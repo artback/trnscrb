@@ -23,7 +23,11 @@ formula carries the `bottle do` block with `root_url` + sha256). The
 them: `bottle-linux` needs a self-hosted Linux runner registered on this
 repo (runners are per-repo; the account cannot create registrations via
 the API, so that is a UI step — Settings → Actions → Runners), and
-`bottle-macos` runs on hosted macos-14. The 0.9.2 server bottle was built
+`bottle-macos` runs on hosted macos-15 — the only macOS configuration
+this account's runners support (macos-14 is rejected as "not supported")
+— but is expected to fail there, because hosted images refuse brew's
+build sandbox (see the pitfall below); a self-hosted macOS runner is
+what would actually make it pass. The 0.9.2 server bottle was built
 by hand on the Debian 12 box because the runner was not yet registered:
 `brew install --build-bottle`, then the bottle tarball is just a `tar`
 of the Cellar keg (`brew bottle` itself is broken here — portable-ruby's
@@ -48,12 +52,17 @@ Bottle pitfalls (each cost a cycle):
   (`install_name_tool -id` + ad-hoc `codesign`) instead.
 - the GitHub-hosted macOS runners refuse unprivileged `sandbox_apply`
   (brew 7's build sandbox) on every current image, and no env var
-  disables the macOS build sandbox — the formula-build CI jobs pin
-  macos-14.
+  disables the macOS build sandbox — and this account's runners reject
+  `macos-14` outright ("configuration not supported"). So there is no
+  hosted configuration that can build a macOS formula: `swift.yml` has
+  no `brew-macos` job (the app formula-build path is verified on real
+  user Macs, where brew's sandbox works), and `bottle-macos` runs
+  `continue-on-error` until a self-hosted macOS runner exists.
 
-Formulas live in the tap (`artback/homebrew-trnscrb`); the CI jobs in
-`.github/workflows/swift.yml` (`brew-linux`, `brew-macos`) run exactly this
-path on every push. No Python: the CT2/ONNX runtimes come from pinned
+Formulas live in the tap (`artback/homebrew-trnscrb`); the CI job in
+`.github/workflows/swift.yml` (`brew-linux`) runs exactly this path on
+every push (the macOS side has no CI job — see the pitfall above). No
+Python: the CT2/ONNX runtimes come from pinned
 binary wheels (zip-extracted), the Swift toolchain from a pinned swift.org
 tarball (Linux) or the Xcode Command Line Tools (macOS).
 
@@ -102,10 +111,11 @@ Formula notes (each fought a brew/Linuxbrew interaction):
   installed keg copy, not the build dir
 - brew 7 sandboxes formula builds with `sandbox-exec`; the hosted
   GitHub macOS runners refuse unprivileged `sandbox_apply`
-  (Operation not permitted) on every current image, and no env var
-  disables the macOS build sandbox — the CI formula-build job pins
-  `macos-14`, where unprivileged sandbox-exec still works; on a Mac
-  where it does not, install the bottle (pouring does not run the
+  (Operation not permitted) on the only configuration this account
+  supports (macos-15), and `macos-14` is rejected outright — no hosted
+  image can build the formula (see the pitfall in "Installation"); on a
+  Mac where the sandbox works (i.e. a real user Mac), install from the
+  formula, or from the bottle once one exists (pouring does not run the
   formula build)
 
 ### Linux (`.deb`)
