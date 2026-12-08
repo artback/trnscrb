@@ -63,14 +63,11 @@ jobs:
         working-directory: swift
 
   macos:
-    # macos-15 (Sequoia): the only macOS configuration this account's hosted
-    # runners support (macos-14 is "not supported" — jobs are cancelled
-    # before a runner is assigned; macos-latest/Tahoe is untested for this
-    # toolchain). macOS runner capacity is scarce: jobs queued longer than
-    # ~15 minutes are cancelled, so rerun the macos job if that happens.
-    # brew's formula-build sandbox (EPERM here) does not affect plain
-    # swift builds — see the brew-macos note below.
-    runs-on: macos-15
+    # Self-hosted: the GitHub-hosted macOS pool for this account is empty
+    # (jobs queue >15 min and get cancelled), so this job is assigned to a
+    # self-hosted runner on your Mac. The runner has labels
+    # self-hosted + macOS.
+    runs-on: [self-hosted, macOS]
     steps:
       - uses: actions/checkout@v4
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
