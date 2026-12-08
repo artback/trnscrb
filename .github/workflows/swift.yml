@@ -47,10 +47,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
-          pip install onnxruntime ctranslate2
+          # Pinned wheels, extracted directly — a wheel is just a zip, so
+          # no Python (or pip) is involved. The runner's default Python
+          # has no matching onnxruntime wheels, and the pinned URLs keep
+          # the step reproducible (same approach as the formula).
+          set -e
+          curl -fsSLo ct2.whl \
+            "https://files.pythonhosted.org/packages/b6/76/fbf633ee7f0074794d61a936663d1ec6fccd3678dda65094eaccb6fde68f/ctranslate2-4.9.2-cp312-cp312-macosx_11_0_arm64.whl"
+          echo "8992dd87d6cd61a07b1d5bf1c748313072e48a89984bb3393b8a835a5de2538f  ct2.whl" | shasum -a 256 -c -
+          curl -fsSLo ort.whl \
+            "https://files.pythonhosted.org/packages/6f/a4/480cd367bc135dd9951c89d461cc6af6be9302cd2ce91e231f6cb0e7ee1b/onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl"
+          echo "d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e  ort.whl" | shasum -a 256 -c -
+          mkdir -p whl
+          unzip -q -o ct2.whl -d whl
+          unzip -q -o ort.whl -d whl
           # macOS: CT2 is a .dylib, ONNX runtime is also a .dylib
-          CT2_LIB=$(find /usr/local/lib/python* -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" -o -path "*/ctranslate2.libs/*.dylib" | head -1)
-          ONNX_SO=$(find /usr/local/lib/python* -path "*/onnxruntime/capi/libonnxruntime*.dylib" -o -path "*/onnxruntime/capi/*.dylib" | head -1)
+          CT2_LIB=$(find whl -path "*/ctranslate2.libs/*.dylib" | head -1)
+          ONNX_SO=$(find whl -path "*/onnxruntime/capi/*.dylib" | head -1)
           if [ -n "$CT2_LIB" ]; then
             mkdir -p /usr/local/lib
             ln -sf "$CT2_LIB" /usr/local/lib/libctranslate2-f05ccfd2.so

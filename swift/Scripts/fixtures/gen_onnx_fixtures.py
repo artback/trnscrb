@@ -28,9 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-WORKTREE = (
-    Path(__file__).resolve().parents[3]
-)  # swift/Scripts/fixtures → swift → worktree root
+WORKTREE = Path(__file__).resolve().parents[3]  # swift/Scripts/fixtures → swift → worktree root
 OUT = WORKTREE / "swift" / "Tests" / "TrnscrbCoreTests" / "Fixtures"
 
 # Fixed constants — no RNG, so the fixtures are byte-identical everywhere.
@@ -91,9 +89,7 @@ def make_embed_model(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     unsqueezed = helper.make_node("Unsqueeze", ["attention_mask", "axes_u"], ["masku"])
     cast = helper.make_node("Cast", ["masku"], ["maskf"], to=TensorProto.FLOAT)
     masked = helper.make_node("Mul", ["maskf", "gathered"], ["masked"])
-    reduced = helper.make_node(
-        "ReduceSum", ["masked", "axes_r"], ["embedding"], keepdims=0
-    )
+    reduced = helper.make_node("ReduceSum", ["masked", "axes_r"], ["embedding"], keepdims=0)
     axes_u = helper.make_tensor("axes_u", TensorProto.INT64, [1], [2])
     axes_r = helper.make_tensor("axes_r", TensorProto.INT64, [1], [1])
     graph = helper.make_graph(
@@ -101,14 +97,10 @@ def make_embed_model(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         "trnscrb-embed",
         inputs=[
             helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, SEQ]),
-            helper.make_tensor_value_info(
-                "attention_mask", TensorProto.INT32, [1, SEQ]
-            ),
+            helper.make_tensor_value_info("attention_mask", TensorProto.INT32, [1, SEQ]),
         ],
         outputs=[
-            helper.make_tensor_value_info(
-                "embedding", TensorProto.FLOAT, [1, EMBED_DIM]
-            ),
+            helper.make_tensor_value_info("embedding", TensorProto.FLOAT, [1, EMBED_DIM]),
         ],
         initializer=[numpy_helper.from_array(w, name="w"), axes_u, axes_r],
     )
