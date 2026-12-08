@@ -11,6 +11,8 @@ class TrnscrbServer < Formula
     depends_on "patchelf" => :build
     # The toolchain's `swift` driver links against libncurses at load time.
     depends_on "ncurses" => :build
+    # ar, for lifting the .so files out of the pinned host debs.
+    depends_on "binutils" => :build
   end
 
   # Homebrew core has no `swift` formula, so the formula installs the
@@ -21,6 +23,19 @@ class TrnscrbServer < Formula
     resource "swift-toolchain" do
       url "https://download.swift.org/swift-6.0.3-release/debian12/swift-6.0.3-RELEASE/swift-6.0.3-RELEASE-debian12.tar.gz"
       sha256 "6f78203e4b0037c8ecfae89096433eb0ef198d20ae4b2ebfadf3c04209d2cde2"
+    end
+
+    # The toolchain's ld.lld links against the host's libxml2 (and its
+    # ICU). Homebrew's libxml2 keg is built against a newer glibc than
+    # this toolchain supports, so pin Debian 12's debs and lift the
+    # .so files out with ar + tar (no package manager involved).
+    resource "host-libxml2" do
+      url "https://deb.debian.org/debian/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3~deb12u6_amd64.deb"
+      sha256 "4460e39dda10a815881374217cde08474747cfa018358cd8612c14b390eff53b"
+    end
+    resource "host-libicu" do
+      url "https://deb.debian.org/debian/pool/main/i/icu/libicu72_72.1-3+deb12u1_amd64.deb"
+      sha256 "f7f6f99c6d7b025914df2447fc93e11d22c44c0c8bdd8b6f36691c9e7ddcef88"
     end
   end
 
@@ -77,6 +92,25 @@ class TrnscrbServer < Formula
     raise "ctranslate2 library not found in wheel" if ct2_main.nil?
     require "fileutils"
     FileUtils.ln_s(ct2_main, link_dir / "libctranslate2-f05ccfd2.so")
+
+    # ── Host libs the toolchain itself loads (ld.lld → libxml2) ──────
+    if OS.linux?
+      host_libs = buildpath / "host-libs"
+      host_libs.mkpath
+      [["host-libxml2", "libxml2.so.2*"],
+       ["host-libicu", "libicu*.so.72*"]].each do |res_name, pattern|
+        resource(res_name).stage do
+          deb = Pathname(Dir.pwd).glob("*.deb").first
+          raise "#{res_name} .deb not found in staged resource" if deb.nil?
+          system "ar", "x", deb.to_s
+          system "tar", "xf", "data.tar.xz"
+          Pathname(Dir.pwd).glob("**/x86_64-linux-gnu/#{pattern}").each do |f|
+            host_libs.install(f)
+          end
+        end
+      end
+      ENV["LD_LIBRARY_PATH"] = "#{host_libs}:#{ENV["LD_LIBRARY_PATH"]}"
+    end
 
     # ── Build ────────────────────────────────────────────────────────
     # Absolute paths: the resource `stage` blocks above change the cwd,
