@@ -8,7 +8,6 @@ class TrnscrbServer < Formula
 
   depends_on "unzip" => :build
   on_linux do
-    depends_on "patchelf" => :build
     # The toolchain's `swift` driver links against libncurses at load time.
     depends_on "ncurses" => :build
     # ar is not needed: the .deb's data.tar.xz member is lifted out by
@@ -143,8 +142,18 @@ class TrnscrbServer < Formula
     ENV.delete("HOMEBREW_LIBRARY_PATHS")
     ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
     swift_dir = buildpath / "swift"
+    # The rpaths to the bundled runtimes are set at link time: the
+    # toolchain is deleted after the build, and the brew patchelf keg
+    # cannot run on this host (its binary needs a newer glibc).
+    rpath_flags = if OS.linux?
+      %w[-Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb
+         -Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb/swift
+         -Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb/host]
+    else
+      []
+    end
     Dir.chdir(swift_dir) do
-      system swift_bin.to_s, "build", "-c", "release", "--product", "trnscrb-server"
+      system swift_bin.to_s, "build", "-c", "release", "--product", "trnscrb-server", *rpath_flags
     end
     bin.install swift_dir / ".build/release/trnscrb-server"
 
@@ -155,6 +164,16 @@ class TrnscrbServer < Formula
     ct2_files = whl_root.glob("ctranslate2.libs/*").select(&:file?)
     if OS.linux?
       lib_dir.install(*ct2_files)
+      # The Swift runtime (libswiftCore.so & co): the toolchain is gone
+      # after the build, so bundle it in the keg.
+      swift_lib_dir = lib_dir / "swift"
+      swift_lib_dir.mkpath
+      swift_lib_dir.install((tc / "usr/lib/swift/linux").glob("*.so*"))
+      # Debian 12's libxml2/ICU (loaded by the Swift Foundation libs),
+      # pinned to the sonames the toolchain was built against.
+      host_dir = lib_dir / "host"
+      host_dir.mkpath
+      host_dir.install(*Dir["#{host_libs}/*"])
     else
       # The app's binary is rewritten to @rpath/libctranslate2.dylib,
       # so install the CT2 dylib under that exact name.
@@ -164,12 +183,9 @@ class TrnscrbServer < Formula
     end
 
     # ── Make the runtime resolvable from the installed binary ────────
+    # (the Linux rpaths were set at link time, above)
     binary = bin / "trnscrb-server"
-    if OS.linux?
-      # DT_NEEDED is libctranslate2-f05ccfd2.so.4.9.2 — resolve it
-      # relative to the binary via rpath.
-      system "patchelf", "--set-rpath", "\$ORIGIN/../lib/trnscrb", binary.to_s
-    else
+    unless OS.linux?
       # macOS: rewrite the CT2 load command to an @rpath reference and
       # add an rpath to the installed libs.
       deps = shell_output("otool -L #{binary}").lines.map(&:strip).drop(1)
