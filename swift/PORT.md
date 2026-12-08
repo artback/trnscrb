@@ -27,11 +27,28 @@ these preinstalled; a minimal container needs the rest):
 
 - a C toolchain: `gcc`, `g++`, `libc6-dev` (e.g. `apt install gcc g++ libc6-dev`)
 - host glibc ≥ 2.36 (the swift.org toolchain is a Debian 12 build)
-- nothing else: the formula itself provides the CT2 runtime and the
-  `libxml2`/ICU + `ncurses` libraries the toolchain loads at runtime
-  (the Homebrew `libxml2` keg is built against a newer glibc than the
-  toolchain supports, so those `.so` files come from pinned Debian 12
-  debs extracted inside the formula)
+
+The installed keg is self-contained: it bundles the CT2 runtime, the Swift
+runtime libraries (`libswiftCore.so` & co — the toolchain is deleted after
+the build), and Debian 12's `libxml2`/ICU (the sonames the Swift
+Foundation libs load). At runtime the host needs only glibc ≥ 2.36 plus
+the standard C runtime (`libc`/`libm`/`libstdc++`/`libgcc`). `ncurses` is
+build-time only (the `swift` driver loads it; the installed binary does
+not).
+
+Formula notes (each fought a brew/Linuxbrew interaction):
+
+- no `patchelf` (the keg needs a newer glibc) — the `$ORIGIN` rpaths are
+  set at link time via `-Xlinker -rpath`
+- `CC`/`CXX` are deleted (superenv's gcc rejects SwiftPM's clang flags)
+  and `HOMEBREW_LIBRARY_PATHS`/`HOMEBREW_RPATH_PATHS` are deleted (their
+  ld shims inject brew's glibc-2.38 `libstdc++` into every link and
+  runpath)
+- the staged toolchain is moved into `buildpath` — brew deletes a
+  resource's staging dir when its `stage` block ends
+- the `.deb` `data.tar.xz` member is lifted with a small in-formula ar
+  reader (dpkg's 60-byte headers) — brew's binutils `ld.gold` refuses to
+  run under the toolchain's modified environment
 
 ### Linux (`.deb`)
 
