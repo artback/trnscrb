@@ -91,7 +91,7 @@ public final class Recorder: @unchecked Sendable {
     // MARK: - Audio engine
 
     private let engine = AVAudioEngine()
-    private let inputNode = AVAudioInputNode()
+    private let inputNode: AVAudioInputNode
     private let _tmpFile: URL
     private let fileHandle: FileHandle
     private var _running = false
@@ -113,6 +113,7 @@ public final class Recorder: @unchecked Sendable {
         let name = "trnscrb-\(UUID().uuidString).wav"
         self._tmpFile = tempDirectory.appendingPathComponent(name)
         self.fileHandle = try! FileHandle(forWritingTo: _tmpFile)
+        self.inputNode = engine.inputNode
 
         // Write a placeholder header (44 zero bytes) — finalized in ``stop``.
         _ = fileHandle.write(contentsOf: Data(repeating: 0, count: 44))

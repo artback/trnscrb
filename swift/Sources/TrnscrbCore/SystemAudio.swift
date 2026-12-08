@@ -263,8 +263,8 @@ private final class SCKAudioOutput: NSObject, SCStreamOutput {
         super.init()
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, type: SCStreamOutputType) {
-        guard type == .audio else { return }
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
+        guard outputType == .audio else { return }
         handler(sampleBuffer)
     }
 }
