@@ -2,11 +2,10 @@
 # GitHub Release assets, so a plain `brew install` downloads compiled code
 # instead of building from source.
 #
-# bottle-linux: self-hosted runner (kramer), two reasons:
-#   - the keg links against the build host's glibc, so the bottle must be
-#     built on a host old enough for the targets (Debian 12 = glibc 2.36);
-#     the job refuses to run on a newer glibc.
-#   - GitHub-hosted runners for this account have been billing-blocked.
+# bottle-linux: this repo's self-hosted runner (the Debian 12 box),
+#   because the keg links against the build host's glibc, so the bottle
+#   must be built on a host old enough for the targets (Debian 12 =
+#   glibc 2.36); the job refuses to run on a newer glibc.
 #
 # bottle-macos: hosted macos-15 — the formula build needs a runner whose
 #   sandbox-exec still works for unprivileged users (macOS 26 refuses it).
