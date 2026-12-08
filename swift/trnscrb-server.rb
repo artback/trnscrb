@@ -68,6 +68,11 @@ class TrnscrbServer < Formula
         tc = Pathname(Dir.pwd)
       end
       ENV["PATH"] = "#{tc}/usr/bin:#{ENV["PATH"]}"
+      # The superenv shims on the build PATH (ld, git, ...) exec brew's
+      # Ruby and refuse to run unless HOMEBREW_RUBY_PATH is set in the
+      # command's environment — which superenv does not pass through.
+      ruby_path = Dir["#{HOMEBREW_REPOSITORY}/Library/Homebrew/vendor/portable-ruby/*/bin/ruby"].first
+      ENV["HOMEBREW_RUBY_PATH"] = ruby_path if ruby_path
       # The toolchain's ld.lld links against the host's libxml2 (the
       # standard Debian/Ubuntu one; Homebrew's libxml2 is built against
       # a newer glibc than this toolchain supports). ncurses comes from
