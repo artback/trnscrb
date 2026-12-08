@@ -18,10 +18,24 @@ jobs:
           swift-version: "6.0.3"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
-          pip install onnxruntime ctranslate2
+          # Pinned wheels, extracted directly — a wheel is just a zip, so
+          # no Python (or pip) is involved. Unpinned `pip install
+          # ctranslate2` follows the latest release, whose auditwheel
+          # library name no longer matches the shim's
+          # -lctranslate2-f05ccfd2.
+          set -e
+          curl -fsSLo ct2.whl \
+            "https://files.pythonhosted.org/packages/f3/8c/7ad85332a24fb5c8a37f0cc308d5e663e6d49667069666c14bbe2a0844c3/ctranslate2-4.9.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+          echo "649808ad11c3c21b8fe6679b15a01960260c34f0e977d076222f0ec098dd2769  ct2.whl" | sha256sum -c -
+          curl -fsSLo ort.whl \
+            "https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl"
+          echo "99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8  ort.whl" | sha256sum -c -
+          mkdir -p whl
+          unzip -q -o ct2.whl -d whl
+          unzip -q -o ort.whl -d whl
           # Find the .so files — pip install places them at site-packages/
-          ONNX_SO=$(find /usr/local/lib/python* -path "*/onnxruntime/capi/libonnxruntime.so.*" | head -1)
-          CT2_LIB=$(find /usr/local/lib/python* -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" | head -1)
+          ONNX_SO=$(find whl -path "*/onnxruntime/capi/libonnxruntime.so.*" | head -1)
+          CT2_LIB=$(find whl -path "*/ctranslate2.libs/libctranslate2-f05ccfd2.so.4.9.2" | head -1)
           # Link into /usr/local/lib so the linker (-L/usr/local/lib) finds it
           if [ -n "$CT2_LIB" ]; then
             mkdir -p /usr/local/lib
