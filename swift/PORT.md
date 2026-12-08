@@ -11,10 +11,17 @@ left, and how the cutover happens.
 # Linux (server) / macOS (menu bar app + server)
 brew tap artback/trnscrb
 brew trust artback/trnscrb        # Homebrew 7+ trust gate for third-party taps
-brew install --build-from-source trnscrb-server   # headless REST + MCP server
-brew install --build-from-source trnscrb          # macOS: Trnscrb.app
+brew install trnscrb-server       # headless REST + MCP server
+brew install trnscrb              # macOS: Trnscrb.app
 open "$(brew --prefix)/Trnscrb.app"
 ```
+
+Plain `brew install` pours the prebuilt bottle when one exists for the
+version: the `Bottles` workflow (`.github/workflows/bottles.yml`, run on
+demand) builds the keg on the self-hosted runner, uploads the tarball to
+the version's GitHub Release, and merges the bottle block into the tap
+formula. Until the first bottle run — or to rebuild locally — add
+`--build-from-source` (needs a C toolchain; ~2 min).
 
 Formulas live in the tap (`artback/homebrew-trnscrb`); the CI jobs in
 `.github/workflows/swift.yml` (`brew-linux`, `brew-macos`) run exactly this
@@ -28,13 +35,22 @@ these preinstalled; a minimal container needs the rest):
 - a C toolchain: `gcc`, `g++`, `libc6-dev` (e.g. `apt install gcc g++ libc6-dev`)
 - host glibc ≥ 2.36 (the swift.org toolchain is a Debian 12 build)
 
-The installed keg is self-contained: it bundles the CT2 runtime, the Swift
-runtime libraries (`libswiftCore.so` & co — the toolchain is deleted after
-the build), and Debian 12's `libxml2`/ICU (the sonames the Swift
-Foundation libs load). At runtime the host needs only glibc ≥ 2.36 plus
-the standard C runtime (`libc`/`libm`/`libstdc++`/`libgcc`). `ncurses` is
-build-time only (the `swift` driver loads it; the installed binary does
-not).
+The installed keg is self-contained: it bundles the CT2 runtime and the
+Swift runtime libraries (`libswiftCore.so` & co — the toolchain is
+deleted after the build). The Swift Foundation libs carry their ICU
+statically (no `NEEDED` entries), so no host `libxml2`/ICU ships in the
+keg — those debs are staged for the toolchain's `ld.lld` at build time
+only. At runtime the host needs only glibc ≥ 2.36 plus the standard C
+runtime (`libc`/`libm`/`libstdc++`/`libgcc`). `ncurses` is build-time
+only (the `swift` driver loads it; the installed binary does not).
+
+Keg size (~161MB, trimmed from 241MB): the CT2 runtime (84.5MB) and the
+Foundation C++ libs are the floor. The rest was dead weight — the
+release binary shipped its debug sections (25.9MB → 6.2MB with
+binutils `strip`), the 37MB `host/` dir was never loaded, and the
+toolchain's 27 Swift runtime libs (87MB) were reduced to the ~13 the
+binary's `DT_NEEDED` closure reaches (binutils `readelf` BFS at build
+time).
 
 Formula notes (each fought a brew/Linuxbrew interaction):
 
@@ -49,6 +65,13 @@ Formula notes (each fought a brew/Linuxbrew interaction):
 - the `.deb` `data.tar.xz` member is lifted with a small in-formula ar
   reader (dpkg's 60-byte headers) — brew's binutils `ld.gold` refuses to
   run under the toolchain's modified environment
+- `binutils` is a build dep for its `readelf`/`strip` (the toolchain
+  ships neither): `strip` shrinks the binary, `readelf` drives the
+  Swift-runtime closure trim. Not the linker, so the `ld.gold` env
+  issue does not apply
+- `install_p` moves its sources (`FileUtils.mv`) — anything that must be
+  read again after `bin.install` (the closure BFS) is seeded from the
+  installed keg copy, not the build dir
 
 ### Linux (`.deb`)
 
