@@ -11,8 +11,8 @@ class TrnscrbServer < Formula
     depends_on "patchelf" => :build
     # The toolchain's `swift` driver links against libncurses at load time.
     depends_on "ncurses" => :build
-    # ar, for lifting the .so files out of the pinned host debs.
-    depends_on "binutils" => :build
+    # ar is not needed: the .deb's data.tar.xz member is lifted out by
+    # the in-formula ar reader (extract_deb_data).
     # tar spawns xz as a child process for the data.tar.xz member.
     depends_on "xz" => :build
   end
@@ -104,7 +104,11 @@ class TrnscrbServer < Formula
         resource(res_name).stage do
           deb = Pathname(Dir.pwd).glob("*.deb").first
           raise "#{res_name} .deb not found in staged resource" if deb.nil?
-          system "ar", "x", deb.to_s
+          # Brew's binutils ld.gold refuses to run under the modified
+          # environment the toolchain needs, so binutils cannot be a
+          # build dependency — lift data.tar.xz out with a small ar
+          # reader instead of `ar x`.
+          File.binwrite("data.tar.xz", extract_deb_data(deb))
           system "tar", "xf", "data.tar.xz"
           Pathname(Dir.pwd).glob("**/x86_64-linux-gnu/#{pattern}").each do |f|
             host_libs.install(f)
@@ -117,6 +121,11 @@ class TrnscrbServer < Formula
     # ── Build ────────────────────────────────────────────────────────
     # Absolute paths: the resource `stage` blocks above change the cwd,
     # so relative paths are not reliable here.
+    # Superenv points CC/CXX at a host C compiler (gcc on Linux), which
+    # rejects the clang-only flags SwiftPM passes it — unset so the
+    # toolchain's own clang is used.
+    ENV.delete("CC")
+    ENV.delete("CXX")
     ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
     swift_dir = buildpath / "swift"
     Dir.chdir(swift_dir) do
@@ -157,6 +166,27 @@ class TrnscrbServer < Formula
       system "install_name_tool", "-add_rpath",
              "@executable_path/../lib/trnscrb", binary.to_s
     end
+  end
+
+  # A .deb is a thin ar archive, but dpkg's ar variant uses 60-byte
+  # member headers (name 16, mtime 12, uid 6, gid 6, mode 8, size 10,
+  # magic 2) rather than binutils' 68-byte ones. Lifts the data.tar.xz
+  # member without needing binutils' ar.
+  def extract_deb_data(deb)
+    File.open(deb.to_s, "rb") do |f|
+      raise "not a .deb: #{deb}" unless f.read(8) == "!<arch>\n"
+      loop do
+        hdr = f.read(60)
+        break if hdr.nil?
+        name = hdr[0, 16].strip.delete_suffix("/")
+        raise "bad ar magic in #{deb}" unless hdr[58, 2] == "`\n"
+        size = hdr[48, 10].to_i
+        data = f.read(size)
+        f.read(1) if size.odd?
+        return data if name == "data.tar.xz"
+      end
+    end
+    raise "data.tar.xz not found in #{deb}"
   end
 
   def caveats
