@@ -10,6 +10,10 @@ class TrnscrbServer < Formula
   on_linux do
     # The toolchain's `swift` driver links against libncurses at load time.
     depends_on "ncurses" => :build
+    # readelf drives the Swift-runtime closure trim; strip shrinks the
+    # release binary (it ships debug info). Neither is the linker, so the
+    # binutils env issue that ruled out ld.gold does not apply.
+    depends_on "binutils" => :build
     # ar is not needed: the .deb's data.tar.xz member is lifted out by
     # the in-formula ar reader (extract_deb_data).
     # tar spawns xz as a child process for the data.tar.xz member.
@@ -26,10 +30,13 @@ class TrnscrbServer < Formula
       sha256 "6f78203e4b0037c8ecfae89096433eb0ef198d20ae4b2ebfadf3c04209d2cde2"
     end
 
-    # The toolchain's ld.lld links against the host's libxml2 (and its
-    # ICU). Homebrew's libxml2 keg is built against a newer glibc than
-    # this toolchain supports, so pin Debian 12's debs and lift the
-    # .so files out with ar + tar (no package manager involved).
+    # Build-time only: the toolchain's ld.lld loads the host's libxml2
+    # (and its ICU) at link time. Homebrew's libxml2 keg is built
+    # against a newer glibc than this toolchain supports, so pin
+    # Debian 12's debs and lift the .so files out with ar + tar (no
+    # package manager involved). The installed libraries are NOT the
+    # keg's — the built binary resolves its runtime libs from its own
+    # rpaths, and the Swift Foundation libs carry their ICU statically.
     resource "host-libxml2" do
       url "https://deb.debian.org/debian/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3~deb12u6_amd64.deb"
       sha256 "4460e39dda10a815881374217cde08474747cfa018358cd8612c14b390eff53b"
@@ -153,8 +160,7 @@ class TrnscrbServer < Formula
     # cannot run on this host (its binary needs a newer glibc).
     rpath_flags = if OS.linux?
       %w[-Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb
-         -Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb/swift
-         -Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb/host]
+         -Xlinker -rpath -Xlinker $ORIGIN/../lib/trnscrb/swift]
     else
       []
     end
@@ -171,15 +177,37 @@ class TrnscrbServer < Formula
     if OS.linux?
       lib_dir.install(*ct2_files)
       # The Swift runtime (libswiftCore.so & co): the toolchain is gone
-      # after the build, so bundle it in the keg.
+      # after the build, so bundle it in the keg. Install only the libs
+      # the binary actually reaches — the pinned toolchain ships ~27
+      # (87MB: XCTest, Differentiation, RemoteMirror, ...) and the
+      # server's closure is ~13 of them.
+      swift_src = tc / "usr/lib/swift/linux"
+      available = swift_src.glob("*.so*").map(&:to_s)
+      readelf = Formula["binutils"].opt_bin / "readelf"
+      needed = lambda do |path|
+        `#{readelf} -d #{path} 2>/dev/null`
+                   .scan(/\(NEEDED\)\s+Shared library: \[([^\]]+)\]/)
+                   .flatten
+      end
+      closure = []
+      queue = [(swift_dir / ".build/release/trnscrb-server").to_s]
+      until queue.empty?
+        path = queue.shift
+        next if closure.include?(path)
+        closure << path
+        needed.call(path).each do |name|
+          hit = available.find { |a| File.basename(a) == name }
+          queue << hit if hit
+        end
+      end
       swift_lib_dir = lib_dir / "swift"
       swift_lib_dir.mkpath
-      swift_lib_dir.install((tc / "usr/lib/swift/linux").glob("*.so*"))
-      # Debian 12's libxml2/ICU (loaded by the Swift Foundation libs),
-      # pinned to the sonames the toolchain was built against.
-      host_dir = lib_dir / "host"
-      host_dir.mkpath
-      host_dir.install(*Dir["#{host_libs}/*"])
+      swift_lib_dir.install(*closure & available)
+      # The release binary ships its debug sections (~20MB); the
+      # toolchain carries no llvm-strip, so use binutils' (the env
+      # issue that ruled out its ld does not apply to a pure ELF edit).
+      system (Formula["binutils"].opt_bin / "strip").to_s,
+             "-s", (bin / "trnscrb-server").to_s
     else
       # The app's binary is rewritten to @rpath/libctranslate2.dylib,
       # so install the CT2 dylib under that exact name.
