@@ -17,11 +17,39 @@ open "$(brew --prefix)/Trnscrb.app"
 ```
 
 Plain `brew install` pours the prebuilt bottle when one exists for the
-version: the `Bottles` workflow (`.github/workflows/bottles.yml`, run on
-demand) builds the keg on the self-hosted runner, uploads the tarball to
-the version's GitHub Release, and merges the bottle block into the tap
-formula. Until the first bottle run — or to rebuild locally — add
-`--build-from-source` (needs a C toolchain; ~2 min).
+version (the 0.9.2 server bottle ships in the v0.9.2 release; the tap
+formula carries the `bottle do` block with `root_url` + sha256). The
+`Bottles` workflow (`.github/workflows/bottles.yml`, on demand) rebuilds
+them: `bottle-linux` needs a self-hosted Linux runner registered on this
+repo (runners are per-repo; the account cannot create registrations via
+the API, so that is a UI step — Settings → Actions → Runners), and
+`bottle-macos` runs on hosted macos-14. The 0.9.2 server bottle was built
+by hand on the Debian 12 box because the runner was not yet registered:
+`brew install --build-bottle`, then the bottle tarball is just a `tar`
+of the Cellar keg (`brew bottle` itself is broken here — portable-ruby's
+bundler cannot build the `:bottle` gem group), uploaded to the release,
+and the `bottle do` block added to the tap formula. Until a bottle
+exists for a version — or to rebuild locally — add `--build-from-source`
+(needs a C toolchain; ~2 min).
+
+Bottle pitfalls (each cost a cycle):
+
+- the release must be created with `tag_name` only — no `--target`: the
+  v0.9.x tags are absent from GitHub's tag index, so they do not resolve
+  as a `target_commitish` (422 "invalid"), and a release made with a raw
+  SHA target serves no download URLs (404). A `tag_name` alone defaults
+  the target to the default branch.
+- bottle tarballs are named `name-version.tag.bottle.tar.gz` (single
+  dash between name and version) and the formula's bottle block needs a
+  `root_url` or `brew install` looks on ghcr.io.
+- the macOS runner's root volume is read-only: the CT2 wheel dylib's
+  absolute auditwheel install name (`/DLC/...`) cannot be created, so the
+  CI copies the dylib and rewrites its install name
+  (`install_name_tool -id` + ad-hoc `codesign`) instead.
+- the GitHub-hosted macOS runners refuse unprivileged `sandbox_apply`
+  (brew 7's build sandbox) on every current image, and no env var
+  disables the macOS build sandbox — the formula-build CI jobs pin
+  macos-14.
 
 Formulas live in the tap (`artback/homebrew-trnscrb`); the CI jobs in
 `.github/workflows/swift.yml` (`brew-linux`, `brew-macos`) run exactly this
@@ -72,10 +100,13 @@ Formula notes (each fought a brew/Linuxbrew interaction):
 - `install_p` moves its sources (`FileUtils.mv`) — anything that must be
   read again after `bin.install` (the closure BFS) is seeded from the
   installed keg copy, not the build dir
-- brew 7 sandboxes formula builds with `sandbox-exec`; macOS 26 (Tahoe)
-  refuses unprivileged `sandbox_apply` (Operation not permitted) — the CI
-  `macos`/`brew-macos` jobs pin `macos-15`; on a Tahoe Mac, install the
-  bottle (pouring does not run the formula build)
+- brew 7 sandboxes formula builds with `sandbox-exec`; the hosted
+  GitHub macOS runners refuse unprivileged `sandbox_apply`
+  (Operation not permitted) on every current image, and no env var
+  disables the macOS build sandbox — the CI formula-build job pins
+  `macos-14`, where unprivileged sandbox-exec still works; on a Mac
+  where it does not, install the bottle (pouring does not run the
+  formula build)
 
 ### Linux (`.deb`)
 
