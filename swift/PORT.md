@@ -22,6 +22,17 @@ path on every push. No Python: the CT2/ONNX runtimes come from pinned
 binary wheels (zip-extracted), the Swift toolchain from a pinned swift.org
 tarball (Linux) or the Xcode Command Line Tools (macOS).
 
+Linux build-host requirements (the GitHub `ubuntu-24.04` runner has all of
+these preinstalled; a minimal container needs the rest):
+
+- a C toolchain: `gcc`, `g++`, `libc6-dev` (e.g. `apt install gcc g++ libc6-dev`)
+- host glibc ≥ 2.36 (the swift.org toolchain is a Debian 12 build)
+- nothing else: the formula itself provides the CT2 runtime and the
+  `libxml2`/ICU + `ncurses` libraries the toolchain loads at runtime
+  (the Homebrew `libxml2` keg is built against a newer glibc than the
+  toolchain supports, so those `.so` files come from pinned Debian 12
+  debs extracted inside the formula)
+
 ### Linux (`.deb`)
 
 ```bash

@@ -13,6 +13,8 @@ class TrnscrbServer < Formula
     depends_on "ncurses" => :build
     # ar, for lifting the .so files out of the pinned host debs.
     depends_on "binutils" => :build
+    # tar spawns xz as a child process for the data.tar.xz member.
+    depends_on "xz" => :build
   end
 
   # Homebrew core has no `swift` formula, so the formula installs the
