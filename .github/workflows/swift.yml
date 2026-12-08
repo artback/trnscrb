@@ -43,6 +43,10 @@ jobs:
           CT2_DIR=$(find whl -type d -name "ctranslate2.libs" | head -1)
           test -f "$CT2_DIR/libctranslate2-f05ccfd2.so.4.9.2" \
             || { echo "ctranslate2 runtime missing from wheel"; exit 1; }
+          # The wheel ships only the versioned soname; -lctranslate2-f05ccfd2
+          # looks for the unversioned name, so symlink it.
+          ln -sf libctranslate2-f05ccfd2.so.4.9.2 \
+            "$CT2_DIR/libctranslate2-f05ccfd2.so"
           echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
           echo "TRNSCRB_CT2_LIB_DIR=$CT2_DIR" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$CT2_DIR:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
