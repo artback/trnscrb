@@ -9,6 +9,8 @@ class TrnscrbServer < Formula
   depends_on "unzip" => :build
   on_linux do
     depends_on "patchelf" => :build
+    # The toolchain's `swift` driver links against libncurses at load time.
+    depends_on "ncurses" => :build
   end
 
   # Homebrew core has no `swift` formula, so the formula installs the
@@ -49,6 +51,11 @@ class TrnscrbServer < Formula
         tc = Pathname(Dir.pwd)
       end
       ENV["PATH"] = "#{tc}/usr/bin:#{ENV["PATH"]}"
+      # The toolchain's ld.lld links against the host's libxml2 (the
+      # standard Debian/Ubuntu one; Homebrew's libxml2 is built against
+      # a newer glibc than this toolchain supports). ncurses comes from
+      # the brew keg.
+      ENV["LD_LIBRARY_PATH"] = "#{Formula["ncurses"].opt_lib}:#{ENV["LD_LIBRARY_PATH"]}"
       swift_bin = tc / "usr/bin/swift"
     end
 
