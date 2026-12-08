@@ -1,0 +1,98 @@
+# Bottle CI: build the precompiled keg once per version and ship it as a
+# GitHub Release asset, so a plain `brew install trnscrb-server` downloads
+# compiled code instead of building from source (~2 min, needs a toolchain).
+#
+# Self-hosted runner (kramer), two reasons:
+#   - the keg links against the build host's glibc, so the bottle must be
+#     built on a host old enough for the targets (Debian 12 = glibc 2.36);
+#     the job refuses to run on a newer glibc.
+#   - GitHub-hosted runners for this account have been billing-blocked.
+#
+# Flow: install brew at the standard prefix -> brew install --build-bottle ->
+# brew bottle --json (sha256 + cellar + tab) -> upload the tarball to the
+# release root_url -> merge the bottle block into the tap formula and push.
+name: Bottles
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Formula version (must match a git tag v<version>)"
+        required: true
+        default: "0.9.2"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  bottle-linux:
+    runs-on: [self-hosted, Linux, X64]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_PREFIX: /home/linuxbrew/.linuxbrew
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse a too-new glibc (the keg links the build host's libc)
+        run: |
+          v=$(ldd --version | head -1 | grep -oE '[0-9]+\.[0-9]+$')
+          echo "glibc: $v (bottle must stay runnable on Debian 12: <= 2.36)"
+          [ "$(printf '%s\n2.36\n' "$v" | sort -V | tail -1)" = "2.36" ] \
+            || { echo "glibc $v > 2.36: a bottle built here would not run on Debian 12"; exit 1; }
+
+      - name: Ensure a C toolchain (the formula's build deps and the toolchain's linker need one)
+        run: |
+          if ! command -v gcc >/dev/null || ! command -v g++ >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq gcc g++ libc6-dev
+          fi
+
+      - name: Install Homebrew at the standard prefix
+        run: |
+          if [ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+            NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+          fi
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew --version
+
+      - name: Build the bottle
+        run: |
+          set -e
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap artback/trnscrb
+          brew trust artback/trnscrb
+          # --build-bottle: install at the padded standard prefix so the keg
+          # is relocatable (bottles must pour into any user prefix).
+          brew install --build-bottle trnscrb-server
+          brew bottle --json /tmp/bottle.json \
+            --root-url "https://github.com/artback/trnscrb/releases/download/v${{ inputs.version }}" \
+            trnscrb-server
+          BOTTLE=$(find /home/linuxbrew/.linuxbrew -name "trnscrb-server--*.bottle*.tar.gz" | head -1)
+          test -n "$BOTTLE" || { echo "bottle tarball not found"; exit 1; }
+          echo "bottle: $BOTTLE ($(du -h "$BOTTLE" | cut -f1))"
+          echo "BOTTLE_PATH=$BOTTLE" >> "$GITHUB_ENV"
+
+      - name: Upload the bottle to the release and merge the formula block
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="v${{ inputs.version }}"
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          # The release hosts the bottle: create it on the version tag if
+          # the release flow has not created it already.
+          if ! gh release view "$TAG" -R artback/trnscrb >/dev/null 2>&1; then
+            gh release create "$TAG" -R artback/trnscrb \
+              --target "$TAG" --title "$TAG" --notes "trnscrb $TAG"
+          fi
+          gh release upload "$TAG" "$BOTTLE_PATH" -R artback/trnscrb --clobber
+          # Merge the generated bottle block (sha256 + cellar) into the tap
+          # formula — --merge resolves the formula from the tap checkout the
+          # bottle build used.
+          brew bottle --merge /tmp/bottle.json --write --no-commit
+          TAP=/home/linuxbrew/.linuxbrew/Homebrew/Library/Taps/artback/homebrew-trnscrb
+          git -C "$TAP" config user.name "trnscrb-bottles"
+          git -C "$TAP" config user.email "bot@users.noreply.github.com"
+          git -C "$TAP" commit -am "bottle: trnscrb-server ${{ inputs.version }} (x86_64_linux)"
+          git -C "$TAP" push origin HEAD:main
+          echo "tap formula updated; 'brew install trnscrb-server' now pours the bottle"
