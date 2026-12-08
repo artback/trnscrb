@@ -75,6 +75,52 @@ jobs:
           path: swift/build/Trnscrb.app
           retention-days: 14
 
+  # The Homebrew path, Linux side: install the formula from the tap and
+  # prove the package-manager flow end to end (toolchain tarball, wheel
+  # extraction, build, rpath fixup, run).
+  brew-linux:
+    runs-on: ubuntu-24.04
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: Install Homebrew
+        run: /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/null
+      - name: Install trnscrb-server via Homebrew
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap artback/trnscrb
+          brew trust artback/trnscrb
+          brew install --build-from-source trnscrb-server
+      - name: Smoke test the installed server
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          bin="$(brew --prefix)/bin/trnscrb-server"
+          "$bin" --help | grep -q "trnscrb-server"
+          TRNSCRB_SERVER_TOKEN=testtoken "$bin" --host 127.0.0.1 --port 18463 &
+          sleep 3
+          curl -sf -H "Authorization: Bearer testtoken" http://127.0.0.1:18463/api/health | grep -q trnscrb-server
+          kill %1
+
+  # The Homebrew path, macOS side: build the .app from the formula
+  # (wheel extraction, dylib bundling, ad-hoc codesign) and verify it.
+  brew-macos:
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: Install Trnscrb.app via Homebrew
+        run: |
+          brew tap artback/trnscrb
+          brew trust artback/trnscrb
+          brew install --build-from-source trnscrb
+          brew test trnscrb
+      - name: Verify the installed .app
+        run: |
+          app="$(brew --prefix)/Trnscrb.app"
+          test -x "$app/Contents/MacOS/Trnscrb"
+          codesign --verify --verbose=2 "$app"
+          otool -L "$app/Contents/MacOS/Trnscrb" | grep -q "Resources/libs/libctranslate2.dylib"
+
   # Regenerate the golden fixtures and fail if they drift — catches changes
   # to the Python implementation that invalidate committed fixtures.
   #

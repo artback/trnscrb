@@ -12,6 +12,7 @@
 #   ./build-app.sh clean           # remove build/ before building
 #
 set -euo pipefail
+setopt NULL_GLOB
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="Trnscrb"
@@ -113,6 +114,67 @@ if command -v swift &>/dev/null && command -v iconutil &>/dev/null; then
 else
     echo "  ⚠ Skipping icon (requires Swift + iconutil)"
 fi
+echo ""
+
+# 2c. Bundle the CT2 + ONNX runtimes into the app so it is
+# self-contained, then fix up the load commands.
+#   CT2: linked at build time under the auditwheel name
+#        libctranslate2-f05ccfd2.so; the dylib comes from the
+#        ctranslate2 wheel — TRNSCRB_RUNTIME_LIBS points at the
+#        unzipped wheel, or fall back to /usr/local/lib (CI links it).
+#   ONNX: dlopen'd at run time (candidate @rpath/libonnxruntime.1.dylib);
+#        the dylib comes from the onnxruntime wheel (optional).
+echo "[2c/4] Bundling runtimes..."
+APP_BIN="${APP_PATH}/Contents/MacOS/${APP_NAME}"
+RES_LIBS="${APP_PATH}/Contents/Resources/libs"
+mkdir -p "${RES_LIBS}"
+
+RUNTIME_LIBS="${TRNSCRB_RUNTIME_LIBS:-/usr/local/lib}"
+CT2_LIB_FILE=""
+for candidate in \
+    "${RUNTIME_LIBS}"/ctranslate2.libs/libctranslate2* \
+    "${RUNTIME_LIBS}"/libctranslate2*; do
+    if [[ -f "${candidate}" ]]; then
+        CT2_LIB_FILE="${candidate}"
+        break
+    fi
+done
+if [[ -n "${CT2_LIB_FILE}" ]]; then
+    cp "${CT2_LIB_FILE}" "${RES_LIBS}/libctranslate2.dylib"
+    echo "  ✓ CT2 runtime bundled ($(basename "${CT2_LIB_FILE}"))"
+    # Rewrite every ctranslate2 load command to the bundled copy.
+    otool -L "${APP_BIN}" | awk 'NR > 1 { print $1 }' | while read -r dep; do
+        case "${dep}" in
+            *ctranslate2*)
+                install_name_tool -change "${dep}" \
+                    "@executable_path/../Resources/libs/libctranslate2.dylib" \
+                    "${APP_BIN}"
+                ;;
+        esac
+    done
+else
+    echo "  ⚠ CT2 runtime not found — transcription will fail at run time"
+fi
+
+ONNX_LIB_FILE="${TRNSCRB_ONNXRUNTIME_LIB:-}"
+if [[ -z "${ONNX_LIB_FILE}" || ! -f "${ONNX_LIB_FILE}" ]]; then
+    ONNX_LIB_FILE=""
+    for candidate in "${RUNTIME_LIBS}"/onnxruntime/capi/libonnxruntime*.dylib; do
+        if [[ -f "${candidate}" ]]; then
+            ONNX_LIB_FILE="${candidate}"
+            break
+        fi
+    done
+fi
+if [[ -n "${ONNX_LIB_FILE}" ]]; then
+    cp "${ONNX_LIB_FILE}" "${RES_LIBS}/libonnxruntime.1.dylib"
+    echo "  ✓ ONNX runtime bundled ($(basename "${ONNX_LIB_FILE}"))"
+else
+    echo "  ⚠ ONNX runtime not found — diarization features stay disabled"
+fi
+
+# rpath for the bundled ONNX dlopen candidate.
+install_name_tool -add_rpath "@executable_path/../Resources/libs" "${APP_BIN}" 2>/dev/null || true
 echo ""
 
 # 3. Code sign (local signing — for distribution need an Apple Developer ID)

@@ -1,111 +1,70 @@
-# trnscrb — Homebrew formula
-#
-# Install:  brew tap artback/trnscrb && brew install trnscrb
-#
-# Build requirements:
-#   - Swift toolchain (Xcode Command Line Tools sufficient)
-#   - CTranslate2 runtime (installed via pip during build)
-#   - ONNX Runtime (installed via pip during build)
-#
-# The formula builds the Swift app from source, creates the .app bundle,
-# and installs it to the Homebrew prefix with the CT2 + ONNX runtimes.
-
 class Trnscrb < Formula
-  desc "Local meeting transcription — Swift menu-bar app with Whisper + ONNX"
+  desc "Local meeting transcription — Swift menu bar app with Whisper + ONNX"
   homepage "https://github.com/artback/trnscrb"
-  url "https://github.com/artback/trnscrb/archive/refs/tags/v0.75.1.tar.gz"
-  sha256 "CHANGE_ON_RELEASE"
-
+  url "https://github.com/artback/trnscrb/archive/refs/tags/v0.9.1.tar.gz"
+  sha256 "f3d7e1a5006369ee806ca43ef26f7d341fa708cf954a9d6e0fb572fe8e676fed"
   license "MIT"
-  depends_on :macos
-  depends_on "swift" => :build
-  depends_on "python@3.12"
-  depends_on "uv"
+  head "https://github.com/artback/trnscrb.git", branch: "main"
 
-  # CT2 + ONNX runtimes (no Homebrew formula yet — pip wheels are the
-  # canonical distribution path for these inference runtimes)
+  depends_on :macos
+  depends_on "unzip" => :build
+
+  # CTranslate2 4.9.2 runtime, taken from the prebuilt binary wheel.
+  # A wheel is just a zip — extracted with unzip, no Python involved.
+  # The Swift binary links against the CT2 dylib bundled inside it.
   resource "ctranslate2" do
-    url "https://pypi.org/whl/ctranslate2/4.9.2/ctranslate2-4.9.2-py3-none-macosx_arm64.whl"
-    sha256 "CHANGE_ON_RELEASE"
+    url "https://files.pythonhosted.org/packages/b6/76/fbf633ee7f0074794d61a936663d1ec6fccd3678dda65094eaccb6fde68f/ctranslate2-4.9.2-cp312-cp312-macosx_11_0_arm64.whl"
+    sha256 "8992dd87d6cd61a07b1d5bf1c748313072e48a89984bb3393b8a835a5de2538f"
   end
+
+  # ONNX Runtime — optional runtime dependency, dlopen'd at run time for
+  # diarization; the app degrades gracefully when it is missing.
+  # ORT 1.32 = C API v32; the shim needs >= 31.
   resource "onnxruntime" do
-    url "https://pypi.org/whl/onnxruntime/1.23.0/onnxruntime-1.23.0-py3-none-macosx_arm64.whl"
-    sha256 "CHANGE_ON_RELEASE"
+    url "https://files.pythonhosted.org/packages/6f/a4/480cd367bc135dd9951c89d461cc6af6be9302cd2ce91e231f6cb0e7ee1b/onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl"
+    sha256 "d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e"
   end
 
   def install
-    # Install CT2 + ONNX runtimes into a temp venv so we can extract the dylibs
-    # (Swift doesn't need Python, but the runtime libraries come from Python wheels)
-    venv = buildpath.parent / "trnscrb-runtime-venv"
-    python = formula_opt_bin("python@3.12") / "python3.12"
-
-    system "uv", "venv", venv.to_s, "--python", python.to_s
-    system "uv", "pip", "install",
-           "--python", (venv / "bin" / "python").to_s,
-           "--find-links", resource_staging_path,
-           "ctranslate2",
-           "onnxruntime"
-
-    # Find the dylib paths
-    ct2_dylib = (venv / "lib/python3.12/site-packages/ctranslate2.libs").glob("*.dylib").first
-    onnx_dylib = (venv / "lib/python3.12/site-packages/onnxruntime/capi").glob("libonnxruntime*.dylib").first
-
-    # Build Swift app in release mode
-    cd "swift" do
-      # Ensure the runtime libs are where the linker expects them
-      Dir.mkdir("/tmp/trnscrb-build-libs") unless File.directory?("/tmp/trnscrb-build-libs")
-      if ct2_dylib
-        system "cp", ct2_dylib.to_s, "/tmp/trnscrb-build-libs/"
-        system "ln", "-sf", File.basename(ct2_dylib.to_s), "/tmp/trnscrb-build-libs/libctranslate2-f05ccfd2.dylib"
+    # Swift toolchain: the Xcode Command Line Tools (install with
+    # `xcode-select --install` if `swift` is missing).
+    #
+    # Extract the runtimes from the wheels (zip files — no Python).
+    lib_dir = buildpath / "runtime-libs"
+    lib_dir.mkpath
+    %w[ctranslate2 onnxruntime].each do |name|
+      resource(name).stage do
+        whl = Pathname(Dir.pwd).glob("*.whl").first
+        raise "#{name} wheel not found in staged resource" if whl.nil?
+        system "unzip", "-q", "-o", whl.to_s, "-d", lib_dir.to_s
       end
-      if onnx_dylib
-        system "cp", onnx_dylib.to_s, "/tmp/trnscrb-build-libs/"
-        system "ln", "-sf", File.basename(onnx_dylib.to_s), "/tmp/trnscrb-build-libs/libonnxruntime.dylib"
-      end
-      system "swift", "build", "-c", "release",
-              "-Xlinker", "-rpath", "/tmp/trnscrb-build-libs"
     end
 
-    # Find the compiled binary
-    binary = buildpath / "swift/.build/release/trnscrb"
-    raise "trnscrb binary not found at #{binary}" unless binary.exist?
+    # The linker looks for libctranslate2-f05ccfd2.so (the auditwheel
+    # name from the wheel); hand it a dir containing exactly that.
+    link_dir = buildpath / "ct2-link"
+    link_dir.mkpath
+    ct2_main = lib_dir.glob("ctranslate2.libs/lib*")
+                       .find { |l| l.basename.to_s.start_with?("libctranslate2") }
+    raise "ctranslate2 library not found in wheel" if ct2_main.nil?
+    require "fileutils"
+    FileUtils.ln_s(ct2_main, link_dir / "libctranslate2-f05ccfd2.so")
 
-    # Create .app bundle
-    app_path = prefix / "Trnscrb.app"
-    (app_path / "Contents/MacOS").mkpath
-    (app_path / "Contents/Resources").mkpath
+    ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
+    ENV["TRNSCRB_RUNTIME_LIBS"] = lib_dir.to_s
+    # build-app.sh: swift build, .app bundle, dylib bundling,
+    # install-name rewrites, ad-hoc codesign.
+    # Absolute paths: the resource `stage` blocks above change the cwd.
+    swift_dir = buildpath / "swift"
+    system "zsh", (swift_dir / "build-app.sh").to_s
 
-    cp binary, app_path / "Contents/MacOS/Trnscrb"
-    chmod 0755, app_path / "Contents/MacOS/Trnscrb"
-
-    # Info.plist
-    cp "swift/Info.plist", app_path / "Contents/Info.plist"
-
-    # Entitlements
-    cp "swift/entitlements.plist", app_path / "Contents/entitlements.plist"
-
-    # Bundle the CT2 + ONNX dylibs in Resources
-    (app_path / "Contents/Resources/libs").mkpath
-    if ct2_dylib
-      cp ct2_dylib, app_path / "Contents/Resources/libs/"
-    end
-    if onnx_dylib
-      cp onnx_dylib, app_path / "Contents/Resources/libs/"
-    end
-
-    # Ad-hoc sign the .app with entitlements (Homebrew has no Developer ID)
-    entitlements_file = app_path / "Contents/entitlements.plist"
-    system "codesign", "--force", "--sign", "-",
-                    "--entitlements", entitlements_file.to_s,
-                    app_path.to_s
-
-    # Install a CLI shim so `trnscrb` is on PATH
-    bin.write_env_script app_path / "Contents/MacOS/Trnscrb", "TRNSCRB_APP_PATH" => app_path.to_s
+    system "cp", "-R", (swift_dir / "build/Trnscrb.app").to_s, prefix.to_s
+    bin.write "exec open #{(prefix / "Trnscrb.app").to_s}\n"
   end
 
   def caveats
     <<~EOS
-      First launch requires permissions — granted once each in
+      First launch requires permissions, granted once each in
       System Settings → Privacy & Security, attributed to Trnscrb:
 
         Microphone              meetings and dictation
@@ -115,19 +74,15 @@ class Trnscrb < Formula
         Automation              detecting a meeting tab in a browser
 
       After install:
-        open #{prefix}/Trnscrb.app        # menu bar app
-        trnscrb --help                    # CLI (if installed)
+        open #{prefix}/Trnscrb.app
 
-      Models:
-        Download Whisper models to ~/.config/trnscrb/models/whisper/:
-          huggingface-cli download ctranslate/whisper-tiny --local-dir ~/.config/trnscrb/models/whisper/tiny
+      Whisper models go to ~/.config/trnscrb/models/whisper/
+      (see https://github.com/artback/trnscrb — swift/Scripts/models/setup.sh)
     EOS
   end
 
   test do
-    app = prefix / "Trnscrb.app"
-    binary = app / "Contents/MacOS/Trnscrb"
-    assert_predicate binary, :exist?
+    binary = prefix / "Trnscrb.app" / "Contents" / "MacOS" / "Trnscrb"
     assert_predicate binary, :executable?
     assert_match "Mach-O", shell_output("file #{binary}")
   end

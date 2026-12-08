@@ -1,0 +1,127 @@
+class TrnscrbServer < Formula
+  desc "Headless trnscrb transcription server — REST + MCP endpoints, no GUI"
+  homepage "https://github.com/artback/trnscrb"
+  url "https://github.com/artback/trnscrb/archive/refs/tags/v0.9.1.tar.gz"
+  sha256 "f3d7e1a5006369ee806ca43ef26f7d341fa708cf954a9d6e0fb572fe8e676fed"
+  license "MIT"
+  head "https://github.com/artback/trnscrb.git", branch: "main"
+
+  depends_on "unzip" => :build
+  on_linux do
+    depends_on "patchelf" => :build
+  end
+
+  # Homebrew core has no `swift` formula, so the formula installs the
+  # official swift.org toolchain from a pinned tarball. The Debian 12
+  # build targets glibc 2.36 and runs on any distro with a newer glibc
+  # (Ubuntu 24.04, Fedora, ...). x86_64 only for now.
+  on_linux do
+    resource "swift-toolchain" do
+      url "https://download.swift.org/swift-6.0.3-release/debian12/swift-6.0.3-RELEASE/swift-6.0.3-RELEASE-debian12.tar.gz"
+      sha256 "6f78203e4b0037c8ecfae89096433eb0ef198d20ae4b2ebfadf3c04209d2cde2"
+    end
+  end
+
+  # CTranslate2 4.9.2 runtime, taken from the prebuilt binary wheel.
+  # A wheel is just a zip — extracted with unzip, no Python involved.
+  # The Swift binary links against the CT2 library bundled inside it.
+  resource "ctranslate2" do
+    on_macos do
+      url "https://files.pythonhosted.org/packages/b6/76/fbf633ee7f0074794d61a936663d1ec6fccd3678dda65094eaccb6fde68f/ctranslate2-4.9.2-cp312-cp312-macosx_11_0_arm64.whl"
+      sha256 "8992dd87d6cd61a07b1d5bf1c748313072e48a89984bb3393b8a835a5de2538f"
+    end
+    on_linux do
+      url "https://files.pythonhosted.org/packages/f3/8c/7ad85332a24fb5c8a37f0cc308d5e663e6d49667069666c14bbe2a0844c3/ctranslate2-4.9.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+      sha256 "649808ad11c3c21b8fe6679b15a01960260c34f0e977d076222f0ec098dd2769"
+    end
+  end
+
+  def install
+    # ── Swift toolchain: Xcode CLT on macOS, bundled tarball on Linux ─
+    if OS.linux?
+      tc = nil
+      resource("swift-toolchain").stage do
+        tc = Pathname(Dir.pwd) / "swift-6.0.3-RELEASE-debian12"
+      end
+      ENV["PATH"] = "#{tc}/usr/bin:#{ENV["PATH"]}"
+    end
+
+    # ── Extract the CT2 runtime from the wheel (a zip — no Python) ──
+    whl_root = buildpath / "wheel"
+    whl_root.mkpath
+    resource("ctranslate2").stage do
+      whl = Pathname(Dir.pwd).glob("*.whl").first
+      raise "ctranslate2 wheel not found in staged resource" if whl.nil?
+      system "unzip", "-q", "-o", whl.to_s, "-d", whl_root.to_s
+    end
+
+    # The linker looks for libctranslate2-f05ccfd2.so (the auditwheel
+    # name from the wheel); hand it a dir containing exactly that.
+    link_dir = buildpath / "ct2-link"
+    link_dir.mkpath
+    ct2_main = whl_root.glob("ctranslate2.libs/lib*")
+                       .find { |l| l.basename.to_s.start_with?("libctranslate2") }
+    raise "ctranslate2 library not found in wheel" if ct2_main.nil?
+    require "fileutils"
+    FileUtils.ln_s(ct2_main, link_dir / "libctranslate2-f05ccfd2.so")
+
+    # ── Build ────────────────────────────────────────────────────────
+    # Absolute paths: the resource `stage` blocks above change the cwd,
+    # so relative paths are not reliable here.
+    ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
+    swift_dir = buildpath / "swift"
+    Dir.chdir(swift_dir) do
+      system "swift", "build", "-c", "release", "--product", "trnscrb-server"
+    end
+    bin.install swift_dir / ".build/release/trnscrb-server"
+
+    # ── Install the CT2 runtime next to the binary ───────────────────
+    # (the manylinux wheel also carries the libgomp the CT2 lib needs)
+    lib_dir = lib / "trnscrb"
+    lib_dir.mkpath
+    ct2_files = whl_root.glob("ctranslate2.libs/*").select(&:file?)
+    if OS.linux?
+      lib_dir.install(*ct2_files)
+    else
+      # The app's binary is rewritten to @rpath/libctranslate2.dylib,
+      # so install the CT2 dylib under that exact name.
+      others = ct2_files.reject { |f| f == ct2_main }
+      lib_dir.install(*others)
+      lib_dir.install(ct2_main => "libctranslate2.dylib")
+    end
+
+    # ── Make the runtime resolvable from the installed binary ────────
+    binary = bin / "trnscrb-server"
+    if OS.linux?
+      # DT_NEEDED is libctranslate2-f05ccfd2.so.4.9.2 — resolve it
+      # relative to the binary via rpath.
+      system "patchelf", "--set-rpath", "\$ORIGIN/../lib/trnscrb", binary.to_s
+    else
+      # macOS: rewrite the CT2 load command to an @rpath reference and
+      # add an rpath to the installed libs.
+      deps = shell_output("otool -L #{binary}").lines.map(&:strip).drop(1)
+      ct2_dep = deps.find { |d| d.include?("ctranslate2") }
+      if ct2_dep
+        system "install_name_tool", "-change", ct2_dep,
+               "@rpath/libctranslate2.dylib", binary.to_s
+      end
+      system "install_name_tool", "-add_rpath",
+             "@executable_path/../lib/trnscrb", binary.to_s
+    end
+  end
+
+  def caveats
+    <<~EOS
+      trnscrb-server requires a bearer token:
+        trnscrb-server --token secret      (or TRNSCRB_SERVER_TOKEN)
+
+      Whisper models go to ~/.config/trnscrb/models/whisper/
+      (see https://github.com/artback/trnscrb — swift/Scripts/models/setup.sh)
+    EOS
+  end
+
+  test do
+    assert_predicate bin / "trnscrb-server", :executable?
+    assert_match "trnscrb-server", shell_output("#{bin}/trnscrb-server --help 2>&1")
+  end
+end

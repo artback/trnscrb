@@ -5,6 +5,23 @@ left, and how the cutover happens.
 
 ## Installation
 
+### Homebrew (recommended)
+
+```bash
+# Linux (server) / macOS (menu bar app + server)
+brew tap artback/trnscrb
+brew trust artback/trnscrb        # Homebrew 7+ trust gate for third-party taps
+brew install --build-from-source trnscrb-server   # headless REST + MCP server
+brew install --build-from-source trnscrb          # macOS: Trnscrb.app
+open "$(brew --prefix)/Trnscrb.app"
+```
+
+Formulas live in the tap (`artback/homebrew-trnscrb`); the CI jobs in
+`.github/workflows/swift.yml` (`brew-linux`, `brew-macos`) run exactly this
+path on every push. No Python: the CT2/ONNX runtimes come from pinned
+binary wheels (zip-extracted), the Swift toolchain from a pinned swift.org
+tarball (Linux) or the Xcode Command Line Tools (macOS).
+
 ### Linux (`.deb`)
 
 ```bash

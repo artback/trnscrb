@@ -1,5 +1,14 @@
 // swift-tools-version:5.10
+import Foundation
 import PackageDescription
+
+// The CT2 runtime ships under an auditwheel-hashed name
+// (libctranslate2-f05ccfd2.so*) inside the ctranslate2 pip wheel.
+// The search dir is overridable so the Homebrew formula (and CI) can
+// point the linker at a staged copy; the default matches the local
+// dev layout (wheel linked into /usr/local/lib).
+let trnscrbEnv = ProcessInfo.processInfo.environment
+let ct2LibDir = trnscrbEnv["TRNSCRB_CT2_LIB_DIR"] ?? "/usr/local/lib"
 
 let package = Package(
     name: "trnscrb",
@@ -33,7 +42,7 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedLibrary("ctranslate2-f05ccfd2"),
-                .unsafeFlags(["-L/usr/local/lib"]),
+                .unsafeFlags(["-L\(ct2LibDir)"]),
             ]
         ),
         .target(name: "TrnscrbONNX", path: "Sources/TrnscrbONNX"),

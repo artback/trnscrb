@@ -101,11 +101,30 @@ jobs:
       - name: Update formula
         if: steps.check.outputs.released == 'false'
         working-directory: tap
+        env:
+          NEW_URL: ${{ steps.sha.outputs.url }}
+          NEW_SHA: ${{ steps.sha.outputs.sha256 }}
         run: |
-          sed -i 's|url "https://github.com/.*/archive/refs/tags/.*\.tar\.gz"|url "${{ steps.sha.outputs.url }}"|' Formula/trnscrb.rb
-          sed -i 's|sha256 ".*"|sha256 "${{ steps.sha.outputs.sha256 }}"|' Formula/trnscrb.rb
+          # Only the formula-level url/sha256 pair (the first top-level
+          # pair) is replaced — resource sha256s (wheels, toolchain)
+          # must keep their pinned values.
+          python3 - <<'EOF'
+          import os, pathlib, re
+          url, sha = os.environ["NEW_URL"], os.environ["NEW_SHA"]
+          for f in ["Formula/trnscrb.rb", "Formula/trnscrb-server.rb"]:
+              p = pathlib.Path(f)
+              if not p.exists():
+                  continue
+              text = p.read_text()
+              new, n = re.subn(
+                  r'(?m)^  url "https://github\.com/[^"]*\.tar\.gz"\n  sha256 "[^"]*"',
+                  f'  url "{url}"\n  sha256 "{sha}"', text, count=1)
+              if n != 1:
+                  raise SystemExit(f"could not patch {f}")
+              p.write_text(new)
+          EOF
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/trnscrb.rb
-          git commit -m "Update trnscrb to ${{ steps.version.outputs.tag }}"
+          git add Formula/
+          git commit -m "Update formulas to ${{ steps.version.outputs.tag }}"
           git push

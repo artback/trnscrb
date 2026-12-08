@@ -14,6 +14,10 @@ build/
 # Swift
 swift/.build/
 
+# Local tool caches
+.opencode/
+.ruff_cache/
+
 # Runtime artefacts
 *.wav
 *.log
