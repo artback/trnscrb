@@ -38,12 +38,16 @@ class TrnscrbServer < Formula
 
   def install
     # ── Swift toolchain: Xcode CLT on macOS, bundled tarball on Linux ─
+    # Homebrew's superenv shims resolve a bare `swift` to a brew keg that
+    # does not exist, so invoke the toolchain by absolute path.
+    swift_bin = Pathname("/usr/bin/swift")
     if OS.linux?
       tc = nil
       resource("swift-toolchain").stage do
         tc = Pathname(Dir.pwd) / "swift-6.0.3-RELEASE-debian12"
       end
       ENV["PATH"] = "#{tc}/usr/bin:#{ENV["PATH"]}"
+      swift_bin = tc / "usr/bin/swift"
     end
 
     # ── Extract the CT2 runtime from the wheel (a zip — no Python) ──
@@ -71,7 +75,7 @@ class TrnscrbServer < Formula
     ENV["TRNSCRB_CT2_LIB_DIR"] = link_dir.to_s
     swift_dir = buildpath / "swift"
     Dir.chdir(swift_dir) do
-      system "swift", "build", "-c", "release", "--product", "trnscrb-server"
+      system swift_bin.to_s, "build", "-c", "release", "--product", "trnscrb-server"
     end
     bin.install swift_dir / ".build/release/trnscrb-server"
 
