@@ -47,6 +47,11 @@ jobs:
           # looks for the unversioned name, so symlink it.
           ln -sf libctranslate2-f05ccfd2.so.4.9.2 \
             "$CT2_DIR/libctranslate2-f05ccfd2.so"
+          # Absolute paths: the Build/Test steps run with
+          # working-directory: swift, and the ONNX shim dlopens its path at
+          # run time relative to that cwd.
+          ONNX_SO="$PWD/$ONNX_SO"
+          CT2_DIR="$PWD/$CT2_DIR"
           echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
           echo "TRNSCRB_CT2_LIB_DIR=$CT2_DIR" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$CT2_DIR:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
@@ -58,9 +63,10 @@ jobs:
         working-directory: swift
 
   macos:
-    # macos-15 (Sequoia): macos-latest (Tahoe, macOS 26) refuses
-    # unprivileged sandbox-exec (sandbox_apply: Operation not permitted),
-    # which breaks sandboxed tooling in the build.
+    # macos-15 (Sequoia): pinned rather than macos-latest (Tahoe, macOS 26),
+    # which is untested for this toolchain; the sandbox-exec issue that
+    # rules out the hosted runner for brew's formula build (see brew-macos)
+    # does not affect plain swift builds.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -82,19 +88,27 @@ jobs:
           unzip -q -o ort.whl -d whl
           # macOS wheel: the dylib sits under ctranslate2/.dylibs/. The
           # linker looks for the auditwheel name (libctranslate2-f05ccfd2),
-          # so hand it a dir with symlinks of exactly that name (both the
-          # .dylib and .so spellings ld64 may try).
+          # so hand it a dir with a symlink of exactly that name.
+          # The wheel's dylib carries an absolute auditwheel install name
+          # (/DLC/ctranslate2/.dylibs/libctranslate2.4.9.2.dylib) and the
+          # linked-in test binary resolves that install name at run time —
+          # but the runner's root volume is read-only, so /DLC cannot be
+          # created. Copy the dylib to a writable path and rewrite its
+          # install name to that path instead (the NEEDED entry a dylib
+          # records in its linkers is its install name, not the link path);
+          # re-sign ad-hoc, since the rewrite invalidates the signature.
           CT2_LIB=$(find whl -path "*/ctranslate2/.dylibs/libctranslate2*.dylib" | head -1)
-          ONNX_SO=$(find whl -path "*/onnxruntime/capi/*.dylib" | head -1)
+          ONNX_SO="$PWD/$(find whl -path "*/onnxruntime/capi/*.dylib" | head -1)"
           CT2_LINK="$PWD/ct2-link"
           mkdir -p "$CT2_LINK"
-          ln -sf "$CT2_LIB" "$CT2_LINK/libctranslate2-f05ccfd2.dylib"
-          ln -sf "$CT2_LIB" "$CT2_LINK/libctranslate2-f05ccfd2.so"
-          # The wheel's dylib carries an absolute auditwheel install name
-          # (/DLC/ctranslate2/.dylibs/libctranslate2.4.9.2.dylib); the test
-          # binary links the CT2 shim, so create that path for the loader.
-          sudo mkdir -p /DLC/ctranslate2/.dylibs
-          sudo cp "$CT2_LIB" /DLC/ctranslate2/.dylibs/libctranslate2.4.9.2.dylib
+          cp "$CT2_LIB" "$CT2_LINK/libctranslate2.4.9.2.dylib"
+          install_name_tool -id "$CT2_LINK/libctranslate2.4.9.2.dylib" \
+            "$CT2_LINK/libctranslate2.4.9.2.dylib"
+          codesign --force -s - "$CT2_LINK/libctranslate2.4.9.2.dylib"
+          ln -sf libctranslate2.4.9.2.dylib \
+            "$CT2_LINK/libctranslate2-f05ccfd2.dylib"
+          ln -sf libctranslate2.4.9.2.dylib \
+            "$CT2_LINK/libctranslate2-f05ccfd2.so"
           echo "TRNSCRB_ONNXRUNTIME_LIB=$ONNX_SO" >> "$GITHUB_ENV"
           echo "TRNSCRB_CT2_LIB_DIR=$CT2_LINK" >> "$GITHUB_ENV"
           # build-app.sh looks for the runtime libs here to bundle them.
@@ -144,10 +158,12 @@ jobs:
   # The Homebrew path, macOS side: build the .app from the formula
   # (wheel extraction, dylib bundling, ad-hoc codesign) and verify it.
   brew-macos:
-    # macos-15: brew 7 sandboxes formula builds with sandbox-exec, and
-    # macOS 26 (Tahoe) refuses unprivileged sandbox_apply — see the macos
-    # job's note.
-    runs-on: macos-15
+    # macos-14: brew 7 sandboxes formula builds with sandbox-exec, and the
+    # unprivileged sandbox_apply is refused (Operation not permitted) on the
+    # newer hosted macOS images. No env var disables the macOS build sandbox
+    # (HOMEBREW_AVOID_NESTED_SANDBOXING rejects the default prefix), so try
+    # the older image, where sandbox-exec still works for regular users.
+    runs-on: macos-14
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
