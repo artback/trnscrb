@@ -76,48 +76,41 @@ jobs:
       # code is next touched. Informational only — never fails the build.
       - name: Probe SDK CGEvent API (reference)
         run: |
-          # Oracle for the 27.0 tap surface. The C header carries the
-          # enum values (confirmed unchanged) but the Swift case names
-          # are mangled away from the binary module — so the compiler
-          # itself is the oracle: a typecheck-only scratch file with
-          # candidate names, where every miss reports the real one.
+          # Two remaining unknowns, one run:
+          # 1. The 27.0 CGEventField enum — the flags field's C name is
+          #    NOT kCGKeyboardEventFlags (absent from the header), so
+          #    dump the whole field enum block (around lines 140-220).
+          # 2. CGEvent.tapCreate's Swift return type: CFMachPort (the C
+          #    truth) or an opaque proxy — a discriminating typecheck
+          #    (one of the two assignments must fail, telling us which).
           # set +e: informational step — it must never fail the job.
           set +e
           SDK="$(xcrun --show-sdk-path)"
           REAL="$(cd "$SDK" 2>/dev/null && pwd -P)"
           FRAMEWORK="$REAL/System/Library/Frameworks/CoreGraphics.framework"
           HDR="$FRAMEWORK/Versions/A/Headers/CGEventTypes.h"
-          echo "=== header: field enum + tap functions (470-650):"
-          sed -n '470,650p' "$HDR"
-          echo "=== header: kCGKeyboardEvent values:"
-          grep -n "kCGKeyboardEvent" "$HDR" | head -20
-          echo "=== header: mach port references:"
-          grep -rn "MachPort\|mach_port" "$FRAMEWORK/Versions/A/Headers/" 2>/dev/null | head -15
-          echo "=== compiler oracle (candidate names; every miss names the real one):"
+          echo "=== CGEventField enum block (140-220):"
+          sed -n '140,220p' "$HDR"
+          echo "=== return-type discriminator:"
           cat > /tmp/ptt_probe.swift <<'EOF'
           import CoreGraphics
           func pttProbe() {
-              let a: CGEventTapLocation = .sessionEventTap
-              let b: CGEventTapLocation = .hidEventTap
-              let c: CGEventTapLocation = .annotatedSessionEventTap
-              let d: CGEventTapLocation = .annotatedSession
-              let e: CGEventTapLocation = .sessionTap
-              let f: CGEventField = .flags
-              let g: CGEventField = .keyboardFlags
-              let h: CGEventTapPlacement = .headInsertEventTap
-              let i: CGEventTapPlacement = .headInsert
-              let j: CGEventTapOptions = .listenOnly
-              let k: CGEventTapOptions = .default
-          }
-          func probePort(_ p: CGEventTapProxy) {
-              let m1: CFMachPort? = CGEvent.tapMachPort(p)
-              let m2: CFMachPort? = CGEvent.machPort(for: p)
-          }
-          func probeEnable(_ p: CGEventTapProxy) {
-              CGEvent.tapEnable(tap: p, enable: true)
+              let cb: CGEventTapCallBack = { _, _, _, _ in nil }
+              let t = CGEvent.tapCreate(
+                  tap: .CGSessionEventTap, place: .headInsertEventTap,
+                  options: .listenOnly, eventsOfInterest: 0,
+                  callback: cb, userInfo: nil
+              )
+              if let t {
+                  let asPort: CFMachPort? = t
+                  let _ = asPort
+                  let asPtr: UnsafeRawPointer = t.toOpaque()
+                  let _ = asPtr
+                  CGEvent.tapEnable(tap: t, enable: true)
+              }
           }
           EOF
-          xcrun swiftc -typecheck /tmp/ptt_probe.swift 2>&1 | head -60
+          xcrun swiftc -typecheck /tmp/ptt_probe.swift 2>&1 | head -40
           echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |

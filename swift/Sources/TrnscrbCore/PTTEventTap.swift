@@ -53,9 +53,9 @@ public final class EventTap: @unchecked Sendable {
         return _modifierFlags
     }
 
-    // SDK 27.0: tapCreate returns a CGEventTapProxy (opaque) wrapping the
-    // tap's CFMachPort; the port is what tapEnable and the run-loop source
-    // both take, so this stores the unwrapped port.
+    // C truth (CGEvent.h, SDK 27.0): CGEventTapCreate returns
+    // CFMachPortRef — the tap IS its mach port. tapEnable and the
+    // run-loop source take it directly.
     private var _tap: CFMachPort?
     private var _runLoopSource: CFRunLoopSource?
     private var _active = false
@@ -98,27 +98,23 @@ public final class EventTap: @unchecked Sendable {
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
 
-        // SDK 27.0 naming follows the restored classic pattern
-        // (kCG prefix stripped, first letter lowered):
-        // kCGSessionEventTap -> sessionEventTap.
+        // SDK 27.0: location cases keep the full C spelling (k stripped):
+        // kCGSessionEventTap -> CGSessionEventTap. C truth (CGEvent.h):
+        // CGEventTapCreate returns CFMachPortRef — the tap is the port.
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        let proxy = CGEvent.tapCreate(
-            tap: .sessionEventTap,
+        let tap = CGEvent.tapCreate(
+            tap: .CGSessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,
             eventsOfInterest: keyMask,
             callback: EventTap.cCallback,
             userInfo: refcon
         )
-        guard let proxy else {
+        guard let tap else {
             // Grant missing (macOS asks on first tap).
             return false
         }
 
-        // SDK 27.0: the proxy wraps the tap's CFMachPort — both tapEnable
-        // and the run-loop source take the port. The system owns the port;
-        // takeUnretained mirrors the old C idiom (no ownership transfer).
-        let tap = Unmanaged<CFMachPort>.fromOpaque(proxy.toOpaque()).takeUnretainedValue()
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         guard let source else {
             CGEvent.tapEnable(tap: tap, enable: false)
