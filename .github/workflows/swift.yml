@@ -76,41 +76,23 @@ jobs:
       # code is next touched. Informational only — never fails the build.
       - name: Probe SDK CGEvent API (reference)
         run: |
-          # Two remaining unknowns, one run:
-          # 1. The 27.0 CGEventField enum — the flags field's C name is
-          #    NOT kCGKeyboardEventFlags (absent from the header), so
-          #    dump the whole field enum block (around lines 140-220).
-          # 2. CGEvent.tapCreate's Swift return type: CFMachPort (the C
-          #    truth) or an opaque proxy — a discriminating typecheck
-          #    (one of the two assignments must fail, telling us which).
+          # Last unknown: the CGEventField case for the keyboard
+          # modifier flags. kCGKeyboardEventFlags is gone from the 27.0
+          # enum (the dump shows values 0-13 and 93-95 with no flags
+          # field), and the Swift name demonstrably does not contain
+          # 'flags' (fuzzy matcher gave no hint for it). Find the
+          # renamed field in the rest of the enum + any 'Flags' name in
+          # the header.
           # set +e: informational step — it must never fail the job.
           set +e
           SDK="$(xcrun --show-sdk-path)"
           REAL="$(cd "$SDK" 2>/dev/null && pwd -P)"
           FRAMEWORK="$REAL/System/Library/Frameworks/CoreGraphics.framework"
           HDR="$FRAMEWORK/Versions/A/Headers/CGEventTypes.h"
-          echo "=== CGEventField enum block (140-220):"
-          sed -n '140,220p' "$HDR"
-          echo "=== return-type discriminator:"
-          cat > /tmp/ptt_probe.swift <<'EOF'
-          import CoreGraphics
-          func pttProbe() {
-              let cb: CGEventTapCallBack = { _, _, _, _ in nil }
-              let t = CGEvent.tapCreate(
-                  tap: .CGSessionEventTap, place: .headInsertEventTap,
-                  options: .listenOnly, eventsOfInterest: 0,
-                  callback: cb, userInfo: nil
-              )
-              if let t {
-                  let asPort: CFMachPort? = t
-                  let _ = asPort
-                  let asPtr: UnsafeRawPointer = t.toOpaque()
-                  let _ = asPtr
-                  CGEvent.tapEnable(tap: t, enable: true)
-              }
-          }
-          EOF
-          xcrun swiftc -typecheck /tmp/ptt_probe.swift 2>&1 | head -40
+          echo "=== CGEventField enum continuation (220-380):"
+          sed -n '220,380p' "$HDR"
+          echo "=== every Flags/flags name in the header:"
+          grep -n "Flags\|flags" "$HDR" | head -40
           echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |

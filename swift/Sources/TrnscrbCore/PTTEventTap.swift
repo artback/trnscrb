@@ -98,12 +98,15 @@ public final class EventTap: @unchecked Sendable {
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
 
-        // SDK 27.0: location cases keep the full C spelling (k stripped):
-        // kCGSessionEventTap -> CGSessionEventTap. C truth (CGEvent.h):
-        // CGEventTapCreate returns CFMachPortRef — the tap is the port.
+        // SDK 27.0: location cases strip only the leading k and lowercase the
+        // first letter: kCGSessionEventTap -> cgSessionEventTap. C truth
+        // (CGEvent.h): CGEventTapCreate returns CFMachPortRef — the tap
+        // is the port (discriminator-confirmed: the Swift result type is
+        // CFMachPort, so tapEnable and the run-loop source take it
+        // directly).
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let tap = CGEvent.tapCreate(
-            tap: .CGSessionEventTap,
+            tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,
             eventsOfInterest: keyMask,
