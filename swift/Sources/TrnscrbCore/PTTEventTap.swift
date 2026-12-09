@@ -98,11 +98,12 @@ public final class EventTap: @unchecked Sendable {
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
 
-        // Create the event tap (listen-only, session-wide). The refcon
-        // carries this instance to the C callback.
+        // SDK 27.0 naming follows the restored classic pattern
+        // (kCG prefix stripped, first letter lowered):
+        // kCGSessionEventTap -> sessionEventTap.
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let proxy = CGEvent.tapCreate(
-            tap: .session,
+            tap: .sessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,
             eventsOfInterest: keyMask,
