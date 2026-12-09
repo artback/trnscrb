@@ -53,6 +53,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     /// Auto-transcribe setting.
     private var autoRecord = false
 
+    /// Whether the status button shows elapsed recording time.
+    private var showDuration = false
+
     /// Menu item references.
     private var startItem: NSMenuItem?
     private var stopItem: NSMenuItem?
@@ -146,7 +149,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         )
         stopDictItem.target = self
 
-        menu?.addItem(withTitle: "Dictation", submenu: dictationMenu)
+        let dictationItem = NSMenuItem()
+        dictationItem.submenu = dictationMenu
+        menu?.addItem(dictationItem)
         menu?.addItem(NSMenuItem.separator())
 
         // Storage
@@ -179,7 +184,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         settingsMenu.addItem(withTitle: "Endpoint…", action: #selector(editEndpoint(_:)), keyEquivalent: "")
         settingsMenu.addItem(withTitle: "API Key…", action: #selector(editApiKey(_:)), keyEquivalent: "")
         settingsMenu.addItem(withTitle: "Test Endpoint & Load Models", action: #selector(testEndpoint(_:)), keyEquivalent: "")
-        menu?.addItem(withTitle: "Settings", submenu: settingsMenu)
+        let settingsItem = NSMenuItem()
+        settingsItem.submenu = settingsMenu
+        menu?.addItem(settingsItem)
 
         menu?.addItem(NSMenuItem.separator())
         menu?.addItem(withTitle: "Open Notes Folder", action: #selector(openFolder(_:)), keyEquivalent: "")
@@ -208,10 +215,10 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             startedAt = Date()
             showDuration = true
             updateState(.recording)
-            logger.info("trnscrb.app", "Recording started")
+            logger.info("Recording started")
             startDurationTimer()
         } catch {
-            logger.error("trnscrb.app", "Failed to start recording: \(error)")
+            logger.error("Failed to start recording: \(error)")
         }
     }
 
@@ -220,7 +227,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
 
         state = .transcribing
         updateState(.transcribing)
-        logger.info("trnscrb.app", "Recording stopped: \(path.lastPathComponent)")
+        logger.info("Recording stopped: \(path.lastPathComponent)")
 
         // Transcribe in background
         transcribeInThread(path: path, meetingName: "Meeting")
@@ -228,30 +235,32 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
 
     @objc private func toggleAutoRecord(_ sender: AnyObject?) {
         autoRecord.toggle()
-        sender.title = autoRecord ? "Auto-transcribe: On ✓" : "Auto-transcribe: Off"
-        logger.info("trnscrb.app", "Auto-transcribe: \(autoRecord ? "on" : "off")")
+        if let item = sender as? NSMenuItem {
+            item.title = autoRecord ? "Auto-transcribe: On ✓" : "Auto-transcribe: Off"
+        }
+        logger.info("Auto-transcribe: \(autoRecord ? "on" : "off")")
     }
 
     @objc private func addBookmark(_ sender: AnyObject?) {
         guard state == .recording else {
-            logger.info("trnscrb.app", "No recording to bookmark")
+            logger.info("No recording to bookmark")
             return
         }
-        logger.info("trnscrb.app", "Bookmark added")
+        logger.info("Bookmark added")
         _showNotification(title: "Trnscrb", subtitle: "Bookmark", message: "Bookmark added to current recording")
     }
 
     @objc private func openLatest(_ sender: AnyObject?) {
-        let files = try? FileManager.default.contentsOfDirectory(
+        let files = (try? FileManager.default.contentsOfDirectory(
             at: storage.notesDir,
             includingPropertiesForKeys: [.contentModificationDateKey]
-        )?.filter { $0.pathExtension == "txt" }
+        ))?.filter { $0.pathExtension == "txt" }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
 
         if let latest = files?.first {
             NSWorkspace.shared.open(latest)
         } else {
-            logger.info("trnscrb.app", "No transcripts to open")
+            logger.info("No transcripts to open")
         }
     }
 
@@ -260,19 +269,19 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     }
 
     @objc private func editEndpoint(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Edit endpoint (to be implemented)")
+        logger.info("Edit endpoint (to be implemented)")
     }
 
     @objc private func editApiKey(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Edit API key (to be implemented)")
+        logger.info("Edit API key (to be implemented)")
     }
 
     @objc private func testEndpoint(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Test endpoint (to be implemented)")
+        logger.info("Test endpoint (to be implemented)")
     }
 
     @objc private func labelVoices(_ sender: AnyObject?) {
-        logger.info("trnscrb.app", "Label voices (to be implemented)")
+        logger.info("Label voices (to be implemented)")
     }
 
     @objc private func quitApp(_ sender: AnyObject?) {
@@ -290,9 +299,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             dictationStartedAt = Date()
             stopItem?.title = "Stop Dictation"
             _showNotification(title: "Trnscrb", subtitle: "Dictation — Message", message: "Speak into mic — press Stop Dictation to finish")
-            logger.info("trnscrb.app", "Dictation started: message mode")
+            logger.info("Dictation started: message mode")
         } catch {
-            logger.error("trnscrb.app", "Failed to start dictation: \(error)")
+            logger.error("Failed to start dictation: \(error)")
         }
     }
 
@@ -305,15 +314,15 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             dictationStartedAt = Date()
             stopItem?.title = "Stop Dictation"
             _showNotification(title: "Trnscrb", subtitle: "Dictation — Brain Dump", message: "Speak into mic — press Stop Dictation to finish")
-            logger.info("trnscrb.app", "Dictation started: brain dump")
+            logger.info("Dictation started: brain dump")
         } catch {
-            logger.error("trnscrb.app", "Failed to start dictation: \(error)")
+            logger.error("Failed to start dictation: \(error)")
         }
     }
 
     @objc private func stopDictation(_ sender: AnyObject?) {
         guard let audioPath = recorder?.stop() else { return }
-        logger.info("trnscrb.app", "Dictation stopped (manual)")
+        logger.info("Dictation stopped (manual)")
 
         // Transcribe in background
         if let preset = dictationMode {
@@ -322,7 +331,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             dictationStartedAt = nil
             stopItem?.title = "Stop Transcribing"
         } else {
-            logger.info("trnscrb.app", "No dictation mode active")
+            logger.info("No dictation mode active")
         }
     }
 
@@ -333,7 +342,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             // Build the spec from captured values.
             let keyName = pttKeyName(code) ?? "keycode:\(code)"
             let spec = canonicalSpec(keyName: keyName, flags: mods)
-            logger.info("trnscrb.app", "PTT key recorded: \(spec)")
+            logger.info("PTT key recorded: \(spec)")
 
             // Save to settings.
             Settings.put("dictation_ptt_key", .string(spec))
@@ -353,9 +362,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 subtitle: "Record PTT Key",
                 message: "Press any key combo now (e.g. ctrl+alt+f8)"
             )
-            logger.info("trnscrb.app", "PTT key capture started")
+            logger.info("PTT key capture started")
         } else {
-            logger.error("trnscrb.app", "PTT key capture failed (missing Input Monitoring grant?)")
+            logger.error("PTT key capture failed (missing Input Monitoring grant?)")
             _showNotification(
                 title: "Trnscrb",
                 subtitle: "PTT capture failed",
@@ -370,12 +379,12 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
             pttMonitor = nil
             pttActive = false
             pttItem?.title = "PTT: off"
-            logger.info("trnscrb.app", "PTT disabled")
+            logger.info("PTT disabled")
         } else {
             // Parse PTT key from settings.
             let pttSpec = Settings.get("dictation_ptt_key")?.string ?? "ctrl+alt+f8"
             guard let pttKey = parsePTTKey(pttSpec) else {
-                logger.error("trnscrb.app", "Invalid PTT key spec: \(pttSpec)")
+                logger.error("Invalid PTT key spec: \(pttSpec)")
                 return
             }
 
@@ -395,14 +404,14 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                     )
                     return true
                 } catch {
-                    self.logger.error("trnscrb.app", "PTT recording failed: \(error)")
+                    self.logger.error("PTT recording failed: \(error)")
                     return false
                 }
             }
 
             let onStop: () -> Void = { [weak self] in
                 guard let self, let audioPath = self.recorder?.stop() else { return }
-                self.logger.info("trnscrb.app", "PTT stopped, transcribing")
+                self.logger.info("PTT stopped, transcribing")
                 // Transcribe in background
                 self.dictationInThread(preset: .message, startedAt: self.dictationStartedAt ?? Date(), audioPath: audioPath)
                 self.dictationMode = nil
@@ -415,9 +424,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 self.pttMonitor = monitor
                 self.pttActive = true
                 pttItem?.title = "PTT: on (\(pttKey.display))"
-                logger.info("trnscrb.app", "PTT enabled: \(pttSpec)")
+                logger.info("PTT enabled: \(pttSpec)")
             } else {
-                logger.error("trnscrb.app", "PTT start failed (missing Input Monitoring grant?)")
+                logger.error("PTT start failed (missing Input Monitoring grant?)")
                 _showNotification(
                     title: "Trnscrb",
                     subtitle: "PTT failed",
@@ -440,7 +449,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 let whisperPath = modelsDir.appendingPathComponent("whisper")
 
                 if !self.transcriber.isLoaded {
-                    self.logger.info("trnscrb.app", "Loading transcription model...")
+                    self.logger.info("Loading transcription model...")
                     try self.transcriber.load(modelPath: whisperPath.path, device: "cpu")
                 }
 
@@ -452,7 +461,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                     language: nil,
                     initialPrompt: nil
                 )
-                self.logger.info("trnscrb.app", "Transcribed \(result.segments.count) segments")
+                self.logger.info("Transcribed \(result.segments.count) segments")
 
                 // Convert ASR segments to TranscriptSegment for formatting
                 let segments: [TranscriptSegment] = result.segments.map { asr in
@@ -468,7 +477,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 let transcriptPath = self.storage.notesDir.appendingPathComponent("\(meetingName).txt")
 
                 try transcript.write(to: transcriptPath, atomically: true, encoding: .utf8)
-                self.logger.info("trnscrb.app", "Saved transcript to \(transcriptPath.lastPathComponent)")
+                self.logger.info("Saved transcript to \(transcriptPath.lastPathComponent)")
 
                 // Cleanup temp audio
                 try? FileManager.default.removeItem(at: path)
@@ -482,7 +491,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 }
 
             } catch {
-                self.logger.error("trnscrb.app", "Transcription failed: \(error)")
+                self.logger.error("Transcription failed: \(error)")
                 DispatchQueue.main.async {
                     self._showNotification(
                         title: "Trnscrb",
@@ -535,9 +544,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                         message: result.path ?? "Saved"
                     )
                 }
-                self.logger.info("trnscrb.app", "Dictation: \(result.plain.prefix(80))")
+                self.logger.info("Dictation: \(result.plain.prefix(80))")
             } else {
-                self.logger.error("trnscrb.app", "Dictation produced no text")
+                self.logger.error("Dictation produced no text")
             }
         }
         thread.name = "trnscrb-dictation"
