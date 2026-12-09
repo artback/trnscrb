@@ -162,7 +162,7 @@ public final class EventTap: @unchecked Sendable {
         switch type {
         case .flagsChanged:
             // Live modifier state — the authoritative state.
-            let flags = event.getIntegerValueField(.KeyboardEventFlags)
+            let flags = event.getIntegerValueField(.keyboardEventFlags)
             let live = UInt32(truncating: flags)
             _flagsLock.lock()
             _modifierFlags = live
@@ -170,8 +170,8 @@ public final class EventTap: @unchecked Sendable {
             onFlagsChanged?(live)
 
         case .keyDown:
-            let code = event.getIntegerValueField(.KeyboardEventKeycode)
-            let flags = event.getIntegerValueField(.KeyboardEventFlags)
+            let code = event.getIntegerValueField(.keyboardEventKeycode)
+            let flags = event.getIntegerValueField(.keyboardEventFlags)
             let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat)
 
             let effective = effectiveFlags(
@@ -185,8 +185,8 @@ public final class EventTap: @unchecked Sendable {
             cb?("down", UInt32(truncating: code), effective, autorepeat != 0)
 
         case .keyUp:
-            let code = event.getIntegerValueField(.KeyboardEventKeycode)
-            let flags = event.getIntegerValueField(.KeyboardEventFlags)
+            let code = event.getIntegerValueField(.keyboardEventKeycode)
+            let flags = event.getIntegerValueField(.keyboardEventFlags)
             _callbackLock.lock()
             let cb = _callback
             _callbackLock.unlock()
