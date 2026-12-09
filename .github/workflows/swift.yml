@@ -143,7 +143,7 @@ jobs:
           swift test -Xswiftc -F -Xswiftc "$XCTEST"
         working-directory: swift
       - name: Build .app bundle
-        run: swift/build-app.sh
+        run: ./build-app.sh
         working-directory: swift
       - name: Upload .app artifact
         uses: actions/upload-artifact@v4
