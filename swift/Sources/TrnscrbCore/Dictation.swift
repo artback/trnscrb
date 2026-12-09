@@ -212,7 +212,7 @@ import AppKit
 
 @available(macOS 10.10, *)
 func copyToClipboard(_ text: String) -> Bool {
-    guard let pb = NSPasteboard.general else { return false }
+    let pb = NSPasteboard.general
     pb.declareTypes([.string], owner: nil)
     pb.setString(text, forType: .string)
     return true
