@@ -64,6 +64,8 @@ BINARY=""
 for candidate in \
     "${BUILD_DIR}/.build/release/trnscrb" \
     "${BUILD_DIR}/.build/debug/trnscrb" \
+    ".build/release/trnscrb" \
+    ".build/debug/trnscrb" \
     "build/release/trnscrb" \
     "build/debug/trnscrb"; do
     if [[ -f "${candidate}" && -x "${candidate}" ]]; then
@@ -78,6 +80,8 @@ if [[ -z "${BINARY}" ]]; then
     for candidate in \
         "${BUILD_DIR}/.build/release/trnscrb" \
         "${BUILD_DIR}/.build/debug/trnscrb" \
+        ".build/release/trnscrb" \
+        ".build/debug/trnscrb" \
         "build/release/trnscrb" \
         "build/debug/trnscrb"; do
         echo "  ${candidate}"
