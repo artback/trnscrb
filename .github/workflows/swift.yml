@@ -70,6 +70,22 @@ jobs:
     runs-on: [self-hosted, macOS]
     steps:
       - uses: actions/checkout@v4
+      # Ground truth for the CGEvent tap API on this SDK: PTTEventTap.swift
+      # is compiled against whatever names the SDK actually ships, and the
+      # probe keeps the header spelling visible in the log when the tap
+      # code is next touched. Informational only — never fails the build.
+      - name: Probe SDK CGEvent API (reference)
+        run: |
+          SDK="$(xcrun --show-sdk-path)"
+          HDR="$SDK/System/Library/Frameworks/CoreGraphics.framework/Headers"
+          echo "SDK: $SDK"
+          echo "=== tap create/enable + types:"
+          grep -hn "CGEventTapCreate\|CGEventTapEnable\|CGEventTapRef\|CGEventTapCallBack\|CGEventTapProxy" "$HDR"/CGEventType.h 2>/dev/null | head -20
+          echo "=== tap location/option constants:"
+          grep -hn "kCGSessionEventTap\|kCGHIDEventTap\|kCGHeadInsertEventTap\|kCGEventTapOptionListenOnly" "$HDR"/CGEventType.h 2>/dev/null | head
+          echo "=== event value fields:"
+          grep -hn "kCGKeyboardEventKeycode\|kCGKeyboardEventAutorepeat" "$HDR"/CGEvent.h 2>/dev/null | head
+          echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
           # Pinned wheels, extracted directly — a wheel is just a zip, so
