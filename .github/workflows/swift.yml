@@ -76,36 +76,25 @@ jobs:
       # code is next touched. Informational only — never fails the build.
       - name: Probe SDK CGEvent API (reference)
         run: |
-          # The swiftinterface is the ground truth for the tap API — the
-          # CLT SDK ships no C headers, only the interface files. Dump the
-          # tap-related declarations from the macOS variant (the
-          # ios-macabi variant does not carry the tap API at all).
+          # The C API surface (CGEventField cases, tap location cases) is
+          # NOT in the CoreGraphics swiftinterface on this SDK — locate the
+          # module file that actually carries a known C-API symbol, then
+          # dump the neighboring symbol names from it.
           SDK="$(xcrun --show-sdk-path)"
           REAL="$(cd "$SDK" 2>/dev/null && pwd -P)"
-          SDKROOT="$(dirname "$REAL")"
           echo "SDK: $SDK -> $REAL"
-          found=""
-          for s in "$REAL" "$SDKROOT"/MacOSX2*.sdk; do
-            MOD="$s/System/Library/Frameworks/CoreGraphics.framework/Versions/A/Modules/CoreGraphics.swiftmodule"
-            [ -d "$MOD" ] || continue
-            for f in "$MOD"/*.swiftinterface; do
-              case "$f" in *ios-macabi*|*maccatalyst*) continue;; esac
-              [ -e "$f" ] || continue
-              echo "=== $f"
-              echo "--- tap types:"
-              grep -nE "CGEventTapProxy|CGEventTapLocation|CGEventTapPlacement|CGEventTapOption|CGEventTapCallBack|CGEventMask" "$f" | head -40
-              echo "--- tapCreate / tapEnable signatures:"
-              grep -nA4 "func tapCreate\|func tapEnable" "$f" | head -30
-              echo "--- CGEventField members:"
-              LN="$(grep -n "CGEventField" "$f" | head -1 | cut -d: -f1)"
-              if [ -n "$LN" ]; then
-                sed -n "${LN},$((LN + 150))p" "$f" | grep -nE "CGEventField|case |static let" | head -45
-              fi
-              found="$f"
-              break 2
-            done
+          FRAMEWORK="$REAL/System/Library/Frameworks/CoreGraphics.framework"
+          HIT="$(grep -rl "KeyboardEventKeycode" "$FRAMEWORK" 2>/dev/null | head -3)"
+          echo "files containing a known C-API symbol: $HIT"
+          for f in $HIT; do
+            echo "=== strings from $f:"
+            strings "$f" 2>/dev/null | grep -iE "CGEventTap|KeyboardEvent|EventTap|Keycode|FlagsChanged|ListenOnly|HeadInsert" | sort -u | head -80
           done
-          [ -n "$found" ] || echo "=== no CoreGraphics swiftinterface found"
+          IFACE="$(find "$FRAMEWORK" -name '*.swiftinterface' 2>/dev/null | grep -v ios-macabi | head -1)"
+          if [ -n "$IFACE" ]; then
+            echo "=== $IFACE:"
+            grep -nE "CGEvent" "$IFACE" | head -30
+          fi
           echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
