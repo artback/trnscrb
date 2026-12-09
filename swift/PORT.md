@@ -58,13 +58,24 @@ Bottle pitfalls (each cost a cycle):
   no `brew-macos` job (the app formula-build path is verified on real
   user Macs, where brew's sandbox works), and `bottle-macos` runs
   `continue-on-error` until a self-hosted macOS runner exists.
+- the self-hosted macOS runner runs the Command Line Tools, not full
+  Xcode: XCTest.framework ships only with Xcode, so `swift test`
+  cannot link there ("unable to resolve module dependency: XCTest").
+  The `macos` job detects XCTest.framework (Xcode or CLT path) and,
+  when absent, skips with a warning — the suite is platform-neutral
+  (no os(macOS) guards in Tests/) and runs in core-linux. Installing
+  Xcode on the runner turns the tests back on automatically, no
+  workflow change.
 
-Formulas live in the tap (`artback/homebrew-trnscrb`); the CI job in
-`.github/workflows/swift.yml` (`brew-linux`) runs exactly this path on
-every push (the macOS side has no CI job — see the pitfall above). No
-Python: the CT2/ONNX runtimes come from pinned
-binary wheels (zip-extracted), the Swift toolchain from a pinned swift.org
-tarball (Linux) or the Xcode Command Line Tools (macOS).
+Formulas live in the tap (`artback/homebrew-trnscrb`); the CI jobs in
+`.github/workflows/swift.yml` run on every push: `brew-linux` exercises
+this exact path end to end, and `macos` builds the app on a self-hosted
+runner (Jonathans-MacBook-Pro, labels `self-hosted` + `macOS`) —
+`swift build`, `swift test`, `build-app.sh`, artifact upload
+(hosted `bottle-macos` still runs `continue-on-error` — see the
+pitfall above). No Python: the CT2/ONNX runtimes come from pinned
+binary wheels (zip-extracted), the Swift toolchain from a pinned
+swift.org tarball (Linux) or the Xcode Command Line Tools (macOS).
 
 Linux build-host requirements (the GitHub `ubuntu-24.04` runner has all of
 these preinstalled; a minimal container needs the rest):
