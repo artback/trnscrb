@@ -37,15 +37,20 @@ private final class AudioMixBuffer {
 
     /// Push samples onto the ring. Drops excess samples if full.
     func push(_ samples: UnsafeBufferPointer<Float32>) {
-        var src = samples
-        while !src.isEmpty && count < capacity {
-            let want = min(src.count, capacity - count)
-            ring.head?.update(from: src.baseAddress!, count: want)
-            ring.head = ring.head?.advanced(by: want)
-            head = (head + want) % capacity
-            src = src.dropFirst(want)
-            count += want
+        let base = ring.baseAddress!
+        let want = min(samples.count, capacity - count)
+        guard want > 0 else { return }
+
+        // Write from the head position; split at the wrap point.
+        let untilWrap = min(want, capacity - head)
+        base[head].update(from: samples.baseAddress!, count: untilWrap)
+        head = (head + untilWrap) % capacity
+        if untilWrap < want {
+            let rest = want - untilWrap
+            base[head].update(from: samples.baseAddress! + untilWrap, count: rest)
+            head = (head + rest) % capacity
         }
+        count += want
     }
 
     /// Drain up to `frameCount` samples into `dst`.
