@@ -53,7 +53,8 @@ public final class EventTap: @unchecked Sendable {
         return _modifierFlags
     }
 
-    private var _tap: CGEventTap?
+    // SDK 27.0 renamed the opaque tap handle (CGEventTap → CGEventTapProxy).
+    private var _tap: CGEventTapProxy?
     private var _runLoopSource: CFRunLoopSource?
     private var _active = false
     private var _disabledReason = ""

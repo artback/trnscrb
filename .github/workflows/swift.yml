@@ -77,14 +77,24 @@ jobs:
       - name: Probe SDK CGEvent API (reference)
         run: |
           SDK="$(xcrun --show-sdk-path)"
-          HDR="$SDK/System/Library/Frameworks/CoreGraphics.framework/Headers"
+          SDKROOT="$(dirname "$SDK")"
           echo "SDK: $SDK"
-          echo "=== tap create/enable + types:"
-          grep -hn "CGEventTapCreate\|CGEventTapEnable\|CGEventTapRef\|CGEventTapCallBack\|CGEventTapProxy" "$HDR"/CGEventType.h 2>/dev/null | head -20
-          echo "=== tap location/option constants:"
-          grep -hn "kCGSessionEventTap\|kCGHIDEventTap\|kCGHeadInsertEventTap\|kCGEventTapOptionListenOnly" "$HDR"/CGEventType.h 2>/dev/null | head
-          echo "=== event value fields:"
-          grep -hn "kCGKeyboardEventKeycode\|kCGKeyboardEventAutorepeat" "$HDR"/CGEvent.h 2>/dev/null | head
+          # The CLT SDK keeps versioned SDK dirs; the tap types live in the
+          # CoreGraphics swiftinterface (Swift surface) and, when present,
+          # the C headers.
+          IFACE=""
+          for s in "$SDK" "$SDKROOT"/MacOSX*.sdk; do
+            IFACE="$(find "$s" -path "*CoreGraphics*" -name '*.swiftinterface' 2>/dev/null | head -1)"
+            [ -n "$IFACE" ] && break
+          done
+          if [ -n "$IFACE" ]; then
+            echo "=== CoreGraphics swiftinterface ($IFACE):"
+            grep -n "CGEventTap" "$IFACE" | head -40
+          else
+            echo "=== no CoreGraphics swiftinterface found under $SDKROOT"
+          fi
+          echo "=== C headers mentioning CGEventTapCreate:"
+          grep -rln "CGEventTapCreate" "$SDKROOT" 2>/dev/null | head -3
           echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
