@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import AppKit
+import TrnscrbCore
 
 /// macOS menu bar app entry point.
 ///
