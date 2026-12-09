@@ -52,13 +52,13 @@ public final class SystemAudioCapture: @unchecked Sendable {
 
     /// Begin capture. Throws if unsupported, unauthorized, or SCK errors.
     public func start() throws {
-        guard isSupported else {
+        guard SystemAudioCapture.isSupported else {
             throw SystemAudioError.unsupported("ScreenCaptureKit requires macOS 13+")
         }
 
-        guard hasPermission else {
+        guard SystemAudioCapture.hasPermission else {
             // macOS may show a prompt on first request.
-            _ = requestPermission()
+            _ = SystemAudioCapture.requestPermission()
             throw SystemAudioError.noPermission(
                 "Screen Recording permission required — grant in System Settings → Privacy & Security"
             )
@@ -89,10 +89,12 @@ public final class SystemAudioCapture: @unchecked Sendable {
         let dispatchQueue = DispatchQueue(label: "trnscrb.system-audio")
         _queue = dispatchQueue
 
-        let ok = _stream?.addStreamOutput(audioOutput, type: .audio, sampleHandlerQueue: dispatchQueue)
-        guard ok == true, let stream = _stream else {
-            throw SystemAudioError.captureFailure("Could not attach audio output")
+        guard let stream = _stream else {
+            throw SystemAudioError.captureFailure("Could not create stream")
         }
+        // addStreamOutput returns Void — success is checked by the
+        // startCapture completion below.
+        stream.addStreamOutput(audioOutput, type: .audio, sampleHandlerQueue: dispatchQueue)
 
         // Start capture.
         let sema = DispatchSemaphore(value: 0)
@@ -102,7 +104,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
             sema.signal()
         }
 
-        let timeout = sema.wait(timeout: .now() + 10)
+        let timeout = sema.wait(timeout: .now() + .seconds(10))
         if timeout == .success {
             if let error = captureError {
                 throw SystemAudioError.captureFailure("Capture failed: \(error)")
@@ -120,7 +122,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
         _started = false
         let sema = DispatchSemaphore(value: 0)
         stream.stopCapture { _ in sema.signal() }
-        _ = sema.wait(timeout: .now() + 5)
+        _ = sema.wait(timeout: .now() + .seconds(5))
         _output = nil
         _delegate = nil
         _queue = nil
@@ -145,12 +147,18 @@ public final class SystemAudioCapture: @unchecked Sendable {
         let length = CMBlockBufferGetDataLength(blockBuffer)
         guard length >= 4 else { return }
 
-        var dataPointer: UnsafeMutableRawPointer?
-        let status = CMBlockBufferCopyDataBytes(blockBuffer, 0, length, dataPointer)
-        guard status == 0, let dataPointer else { return }
+        let bytes = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: length)
+        defer { bytes.deallocate() }
+        let status = CMBlockBufferCopyDataBytes(
+            blockBuffer, atOffset: 0, dataLength: length, destination: bytes.baseAddress
+        )
+        guard status == 0 else { return }
 
         // Read float32 samples.
-        let samples = UnsafeBufferPointer(start: dataPointer.assumingMemoryBound(to: Float32.self), count: length / MemoryLayout<Float32>.stride)
+        let samples = UnsafeBufferPointer<Float32>(
+            start: bytes.baseAddress!.assumingMemoryBound(to: Float32.self),
+            count: length / MemoryLayout<Float32>.stride
+        )
         var audioData = Array(samples)
 
         // Read format and mix channels.
@@ -171,11 +179,13 @@ public final class SystemAudioCapture: @unchecked Sendable {
     }
 
     private func bufferFormat(_ sampleBuffer: CMSampleBuffer) throws -> (sampleRate: Int, channels: Int, interleaved: Bool) {
-        let desc = CMSampleBufferGetFormatDescription(sampleBuffer)
-        let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)
+        guard let desc = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc) else {
+            return (16_000, 1, true)
+        }
         let rate = Int(asbd.mSampleRate)
         let channels = Int(asbd.mChannelsPerFrame)
-        let nonInterleaved = (asbd.mFormatFlags & AudioFormatFlags.flagsNonInterleaved.rawValue) != 0
+        let nonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
         let interleaved = !nonInterleaved
         guard rate > 0 && channels > 0 else {
             return (16_000, 1, true)
@@ -228,12 +238,12 @@ public final class SystemAudioCapture: @unchecked Sendable {
         let sema = DispatchSemaphore(value: 0)
         var result: (content: SCShareableContent?, error: Error?) = (nil, nil)
 
-        SCShareableContent.getShareableContent { content, error in
+        SCShareableContent.getSharingContent { content, error in
             result = (content, error)
             sema.signal()
         }
 
-        let timeout = sema.wait(timeout: .now() + 10)
+        let timeout = sema.wait(timeout: .now() + .seconds(10))
         if timeout == .success {
             if let error = result.error {
                 throw SystemAudioError.captureFailure("Cannot access shareable content: \(error)")
