@@ -53,8 +53,10 @@ public final class EventTap: @unchecked Sendable {
         return _modifierFlags
     }
 
-    // SDK 27.0 renamed the opaque tap handle (CGEventTap → CGEventTapProxy).
-    private var _tap: CGEventTapProxy?
+    // SDK 27.0: tapCreate returns a CGEventTapProxy (opaque) wrapping the
+    // tap's CFMachPort; the port is what tapEnable and the run-loop source
+    // both take, so this stores the unwrapped port.
+    private var _tap: CFMachPort?
     private var _runLoopSource: CFRunLoopSource?
     private var _active = false
     private var _disabledReason = ""
@@ -99,20 +101,23 @@ public final class EventTap: @unchecked Sendable {
         // Create the event tap (listen-only, session-wide). The refcon
         // carries this instance to the C callback.
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        let tap = CGEvent.tapCreate(
+        let proxy = CGEvent.tapCreate(
             tap: .session,
-            at: .headInsertEventTap,
+            place: .headInsertEventTap,
             options: .listenOnly,
             eventsOfInterest: keyMask,
             callback: EventTap.cCallback,
             userInfo: refcon
         )
-        guard let tap else {
+        guard let proxy else {
             // Grant missing (macOS asks on first tap).
             return false
         }
 
-        // Create run loop source.
+        // SDK 27.0: the proxy wraps the tap's CFMachPort — both tapEnable
+        // and the run-loop source take the port. The system owns the port;
+        // takeUnretained mirrors the old C idiom (no ownership transfer).
+        let tap = Unmanaged<CFMachPort>.fromOpaque(proxy.toOpaque()).takeUnretainedValue()
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         guard let source else {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -157,7 +162,7 @@ public final class EventTap: @unchecked Sendable {
         switch type {
         case .flagsChanged:
             // Live modifier state — the authoritative state.
-            guard let flags = event.getIntegerValueField(.keyboardEventFlags) else { return }
+            let flags = event.getIntegerValueField(.flags)
             let live = UInt32(truncating: flags)
             _flagsLock.lock()
             _modifierFlags = live
@@ -165,9 +170,9 @@ public final class EventTap: @unchecked Sendable {
             onFlagsChanged?(live)
 
         case .keyDown:
-            guard let code = event.getIntegerValueField(.keyboardEventKeyCode) else { return }
-            guard let flags = event.getIntegerValueField(.keyboardEventFlags) else { return }
-            guard let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) else { return }
+            let code = event.getIntegerValueField(.keycode)
+            let flags = event.getIntegerValueField(.flags)
+            let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat)
 
             let effective = effectiveFlags(
                 eventFlags: UInt32(truncating: flags),
@@ -180,8 +185,8 @@ public final class EventTap: @unchecked Sendable {
             cb?("down", UInt32(truncating: code), effective, autorepeat != 0)
 
         case .keyUp:
-            guard let code = event.getIntegerValueField(.keyboardEventKeyCode) else { return }
-            guard let flags = event.getIntegerValueField(.keyboardEventFlags) else { return }
+            let code = event.getIntegerValueField(.keycode)
+            let flags = event.getIntegerValueField(.flags)
             _callbackLock.lock()
             let cb = _callback
             _callbackLock.unlock()
@@ -332,7 +337,7 @@ public final class PTTCapture: @unchecked Sendable {
 
     public init(onCapture: @escaping (UInt32, UInt32) -> Void) {
         self._onCapture = onCapture
-        self._tap = EventTap(self._handle)
+        self._tap = EventTap(callback: self._handle)
     }
 
     public var active: Bool { _tap.active }
