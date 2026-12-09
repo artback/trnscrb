@@ -248,7 +248,12 @@ public final class PTTMonitor: @unchecked Sendable {
 
     private let _onStart: () -> Bool
     private let _onStop: () -> Void
-    private let _tap: EventTap
+    /// Tap created lazily so closures capture `self` only after init
+    /// completes (Swift's init checker blocks closure capture in init).
+    private lazy var _tap: EventTap = EventTap(
+        callback: self._handle,
+        onFlagsChanged: self._onFlagsChanged
+    )
     private var _lastEvent: (time: TimeInterval, matched: Bool)?
 
     public init(
@@ -260,10 +265,6 @@ public final class PTTMonitor: @unchecked Sendable {
         self.state = PTTState(key: key)
         self._onStart = onStart
         self._onStop = onStop
-        self._tap = EventTap(
-            callback: self._handle,
-            onFlagsChanged: self._onFlagsChanged
-        )
     }
 
     /// Start the event tap. False when the Input Monitoring grant is missing.
@@ -333,13 +334,13 @@ public final class PTTMonitor: @unchecked Sendable {
 /// ``FLAG_CAPS_LOCK``.
 public final class PTTCapture: @unchecked Sendable {
     private let _onCapture: (UInt32, UInt32) -> Void
-    private let _tap: EventTap
+    /// Tap created lazily (same init-checker fix as PTTMonitor).
+    private lazy var _tap: EventTap = EventTap(callback: self._handle)
     private var _fired = false
     private var _capsHeld = false
 
     public init(onCapture: @escaping (UInt32, UInt32) -> Void) {
         self._onCapture = onCapture
-        self._tap = EventTap(callback: self._handle)
     }
 
     public var active: Bool { _tap.active }
