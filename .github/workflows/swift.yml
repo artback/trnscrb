@@ -96,7 +96,7 @@ jobs:
           import CoreGraphics
           func probeFlags(_ e: CGEvent) {
               let f: CGEventFlags = e.flags
-              let v = UInt32(bitPattern: UInt32(truncatingIfNeeded: f.rawValue))
+              let v = UInt32(truncatingIfNeeded: f.rawValue)
               _ = v
               let c = e.getIntegerValueField(.keyboardEventKeycode)
               let k = UInt32(bitPattern: Int32(truncatingIfNeeded: c))
