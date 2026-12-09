@@ -162,8 +162,10 @@ public final class EventTap: @unchecked Sendable {
         switch type {
         case .flagsChanged:
             // Live modifier state — the authoritative state.
-            let flags = event.getIntegerValueField(.keyboardEventFlags)
-            let live = UInt32(truncating: flags)
+            // C truth (ptt.py reference): modifier flags come from
+            // CGEventGetFlags, not from a CGEventField — the field enum
+            // never had a flags member.
+            let live = UInt32(bitPattern: event.flags.rawValue)
             _flagsLock.lock()
             _modifierFlags = live
             _flagsLock.unlock()
@@ -171,26 +173,26 @@ public final class EventTap: @unchecked Sendable {
 
         case .keyDown:
             let code = event.getIntegerValueField(.keyboardEventKeycode)
-            let flags = event.getIntegerValueField(.keyboardEventFlags)
+            let flags = event.flags
             let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat)
 
             let effective = effectiveFlags(
-                eventFlags: UInt32(truncating: flags),
+                eventFlags: UInt32(bitPattern: flags.rawValue),
                 trackedFlags: modifierFlags
             )
 
             _callbackLock.lock()
             let cb = _callback
             _callbackLock.unlock()
-            cb?("down", UInt32(truncating: code), effective, autorepeat != 0)
+            cb?("down", UInt32(bitPattern: code), effective, autorepeat != 0)
 
         case .keyUp:
             let code = event.getIntegerValueField(.keyboardEventKeycode)
-            let flags = event.getIntegerValueField(.keyboardEventFlags)
+            let flags = event.flags
             _callbackLock.lock()
             let cb = _callback
             _callbackLock.unlock()
-            cb?("up", UInt32(truncating: code), UInt32(truncating: flags), false)
+            cb?("up", UInt32(bitPattern: code), UInt32(bitPattern: flags.rawValue), false)
 
         default:
             break

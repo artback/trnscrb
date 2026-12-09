@@ -76,23 +76,34 @@ jobs:
       # code is next touched. Informational only — never fails the build.
       - name: Probe SDK CGEvent API (reference)
         run: |
-          # Last unknown: the CGEventField case for the keyboard
-          # modifier flags. kCGKeyboardEventFlags is gone from the 27.0
-          # enum (the dump shows values 0-13 and 93-95 with no flags
-          # field), and the Swift name demonstrably does not contain
-          # 'flags' (fuzzy matcher gave no hint for it). Find the
-          # renamed field in the rest of the enum + any 'Flags' name in
-          # the header.
+          # Last unknown: the Swift accessor for modifier flags. The 27.0
+          # CGEventField enum dump proved the field was never renamed —
+          # the classic enum simply never had a flags member. The ptt.py
+          # reference reads flags via CGEventGetFlags (Quartz.CGEventGetFlags),
+          # which the Swift overlay exposes as the event.flags property
+          # (CGEventFlags option set). Typecheck exactly what the tap
+          # uses, and keep the C declaration visible in the log.
           # set +e: informational step — it must never fail the job.
           set +e
           SDK="$(xcrun --show-sdk-path)"
           REAL="$(cd "$SDK" 2>/dev/null && pwd -P)"
           FRAMEWORK="$REAL/System/Library/Frameworks/CoreGraphics.framework"
-          HDR="$FRAMEWORK/Versions/A/Headers/CGEventTypes.h"
-          echo "=== CGEventField enum continuation (220-380):"
-          sed -n '220,380p' "$HDR"
-          echo "=== every Flags/flags name in the header:"
-          grep -n "Flags\|flags" "$HDR" | head -40
+          HDR="$FRAMEWORK/Versions/A/Headers/CGEvent.h"
+          echo "=== CGEvent.h: CGEventGetFlags declaration (C truth):"
+          grep -n "CGEventGetFlags" "$HDR" | head -5
+          echo "=== Swift accessor typecheck:"
+          cat > /tmp/ptt_probe.swift <<'EOF'
+          import CoreGraphics
+          func probeFlags(_ e: CGEvent) {
+              let f: CGEventFlags = e.flags
+              let v = UInt32(bitPattern: f.rawValue)
+              _ = v
+              let c = e.getIntegerValueField(.keyboardEventKeycode)
+              let k = UInt32(bitPattern: c)
+              _ = k
+          }
+          EOF
+          xcrun swiftc -typecheck /tmp/ptt_probe.swift 2>&1 | head -40
           echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
