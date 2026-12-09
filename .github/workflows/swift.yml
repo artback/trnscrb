@@ -76,25 +76,48 @@ jobs:
       # code is next touched. Informational only — never fails the build.
       - name: Probe SDK CGEvent API (reference)
         run: |
-          # Three oracles for the 27.0 tap surface: the C header (found
-          # under the versioned SDK — the previous whole-tree grep missed
-          # it), the Swift-native CGEvent extension in the swiftinterface,
-          # and the binary module's name table for C-imported enum cases.
+          # Oracle for the 27.0 tap surface. The C header carries the
+          # enum values (confirmed unchanged) but the Swift case names
+          # are mangled away from the binary module — so the compiler
+          # itself is the oracle: a typecheck-only scratch file with
+          # candidate names, where every miss reports the real one.
           # set +e: informational step — it must never fail the job.
           set +e
           SDK="$(xcrun --show-sdk-path)"
           REAL="$(cd "$SDK" 2>/dev/null && pwd -P)"
           FRAMEWORK="$REAL/System/Library/Frameworks/CoreGraphics.framework"
           HDR="$FRAMEWORK/Versions/A/Headers/CGEventTypes.h"
-          echo "=== C header tap declarations:"
-          grep -nB2 -A6 "CGEventTapCreate\|CGEventTapEnable\|CGEventTapProxy\|CGEventTapLocation\|CGEventTapPlacement\|CGEventTapOptions\|CGEventTapCallBack" "$HDR" | head -110
-          IFACE="$FRAMEWORK/Versions/A/Modules/CoreGraphics.swiftmodule/arm64e-apple-macos.swiftinterface"
-          echo "=== swiftinterface CGEvent extension body:"
-          LN="$(grep -n "extension CoreGraphics::CGEvent" "$IFACE" 2>/dev/null | head -1 | cut -d: -f1)"
-          if [ -n "$LN" ]; then sed -n "${LN},$((LN + 60))p" "$IFACE"; else echo "(CGEvent extension not found in $IFACE)"; fi
-          BIN="$FRAMEWORK/Versions/A/Modules/CoreGraphics.swiftmodule/arm64e-apple-macos.swiftmodule"
-          echo "=== binary module name table (C-imported case names):"
-          strings "$BIN" 2>/dev/null | grep -iE "session|annotated|headinsert|tailappend|listenonly|eventtap|keyboardevent" | sort -u | head -80
+          echo "=== header: field enum + tap functions (470-650):"
+          sed -n '470,650p' "$HDR"
+          echo "=== header: kCGKeyboardEvent values:"
+          grep -n "kCGKeyboardEvent" "$HDR" | head -20
+          echo "=== header: mach port references:"
+          grep -rn "MachPort\|mach_port" "$FRAMEWORK/Versions/A/Headers/" 2>/dev/null | head -15
+          echo "=== compiler oracle (candidate names; every miss names the real one):"
+          cat > /tmp/ptt_probe.swift <<'EOF'
+          import CoreGraphics
+          func pttProbe() {
+              let a: CGEventTapLocation = .sessionEventTap
+              let b: CGEventTapLocation = .hidEventTap
+              let c: CGEventTapLocation = .annotatedSessionEventTap
+              let d: CGEventTapLocation = .annotatedSession
+              let e: CGEventTapLocation = .sessionTap
+              let f: CGEventField = .flags
+              let g: CGEventField = .keyboardFlags
+              let h: CGEventTapPlacement = .headInsertEventTap
+              let i: CGEventTapPlacement = .headInsert
+              let j: CGEventTapOptions = .listenOnly
+              let k: CGEventTapOptions = .default
+          }
+          func probePort(_ p: CGEventTapProxy) {
+              let m1: CFMachPort? = CGEvent.tapMachPort(p)
+              let m2: CFMachPort? = CGEvent.machPort(for: p)
+          }
+          func probeEnable(_ p: CGEventTapProxy) {
+              CGEvent.tapEnable(tap: p, enable: true)
+          }
+          EOF
+          xcrun swiftc -typecheck /tmp/ptt_probe.swift 2>&1 | head -60
           echo "(probe complete)"
       - name: Install ONNX + CTranslate2 runtimes (for FFI tests)
         run: |
