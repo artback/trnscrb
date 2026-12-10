@@ -16,8 +16,11 @@ setopt NULL_GLOB
 
 # Disable sandboxes — CLT on macOS doesn't have the sandbox profiles
 # brew or SwiftPM need for sandbox_apply.
+# SWIFT_BUILD_SANDBOX=0 is Swift 6.2+; this env var may not exist on
+# 6.0.x but is harmless if absent. HOMEBREW_NO_SANDBOX only affects
+# brew's sandbox-exec wrapper, not SwiftPM's internal manifest sandbox.
 export HOMEBREW_NO_SANDBOX=1
-export SWIFTPM_NO_MANIFEST_SANDBOX=1
+export SWIFT_BUILD_SANDBOX=0
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="Trnscrb"
