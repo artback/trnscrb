@@ -14,6 +14,11 @@
 set -euo pipefail
 setopt NULL_GLOB
 
+# Disable sandbox — CLT on macOS doesn't have the sandbox profiles brew/
+# SwiftPM need for sandbox_apply.
+export HOMEBREW_NO_SANDBOX=1
+export SWIFT_BUILD_SANDBOX=0
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="Trnscrb"
 BUILD_DIR="${SCRIPT_DIR}/build"
