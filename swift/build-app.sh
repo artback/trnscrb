@@ -14,11 +14,13 @@
 set -euo pipefail
 setopt NULL_GLOB
 
-# Disable sandboxes — CLT on macOS doesn't have the sandbox profiles
-# brew or SwiftPM need for sandbox_apply.
-# SWIFT_BUILD_SANDBOX=0 is Swift 6.2+; this env var may not exist on
-# 6.0.x but is harmless if absent. HOMEBREW_NO_SANDBOX only affects
-# brew's sandbox-exec wrapper, not SwiftPM's internal manifest sandbox.
+# Homebrew wraps the build in its own `sandbox-exec`. macOS refuses *nested*
+# sandbox application — a process already inside a sandbox may only re-apply
+# the identical profile — so SwiftPM's manifest sandbox then dies with
+# `sandbox-exec: sandbox_apply: Operation not permitted`. The fix that
+# actually works is `--disable-sandbox` on the `swift` command below (the
+# `SWIFTPM_DISABLE_SANDBOX` / `HOMEBREW_NO_SANDBOX` env vars are not honored).
+# The exports are kept as harmless belt-and-suspenders.
 export HOMEBREW_NO_SANDBOX=1
 export SWIFT_BUILD_SANDBOX=0
 
@@ -64,7 +66,9 @@ mkdir -p "${BUILD_DIR}"
 # 1. Build with SwiftPM (produces Release binary)
 echo "[1/4] Building with SwiftPM..."
 cd "${SCRIPT_DIR}"
-"${SWIFT_BIN}" build -c release 2>&1
+# --disable-sandbox: stop SwiftPM from applying its own (nested) manifest
+# sandbox, which macOS rejects when brew is already sandboxing the build.
+"${SWIFT_BIN}" build -c release --disable-sandbox 2>&1
 echo ""
 
 # Find the compiled binary
