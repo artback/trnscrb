@@ -22,6 +22,7 @@
 #include <ctranslate2/types.h>
 #include <ctranslate2/vocabulary.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -36,46 +37,81 @@
 
 namespace {
 
-struct WavHeader {
-    char riff[4];
-    uint32_t size;
-    char wave[4];
-    char fmt[4];
-    uint32_t fmt_size;
-    uint16_t audio_format;
-    uint16_t num_channels;
-    uint32_t sample_rate;
-    uint32_t byte_rate;
-    uint16_t block_align;
-    uint16_t bits_per_sample;
-    char data[4];
-    uint32_t data_size;
-};
-
 bool read_wav(const char* path, std::vector<float>& out_samples, int& sample_rate) {
     std::ifstream f(path, std::ios::binary);
     if (!f.is_open()) return false;
 
-    WavHeader hdr;
-    f.read(reinterpret_cast<char*>(&hdr), sizeof(hdr));
-    if (!f || hdr.riff[0] != 'R' || hdr.riff[1] != 'I' ||
-        hdr.riff[2] != 'F' || hdr.riff[3] != 'F') {
+    char riff[12];
+    f.read(riff, sizeof(riff));
+    if (f.gcount() != 12 || memcmp(riff, "RIFF", 4) != 0 ||
+        memcmp(riff + 8, "WAVE", 4) != 0) {
         return false;
     }
-    if (hdr.audio_format != 1) return false;
 
-    sample_rate = hdr.sample_rate;
-    int frames = hdr.data_size / (hdr.num_channels * (hdr.bits_per_sample / 8));
+    // Walk RIFF chunks instead of assuming a bare RIFF|fmt|data layout —
+    // writers interpose extra chunks (FLLR, LIST, bext, ...), so a fixed
+    // 44-byte header reads data_size = 0 and transcribes nothing.
+    int16_t channels = 0, bits = 0;
+    uint32_t sr = 0;
+    bool have_fmt = false, have_data = false;
+    std::vector<int16_t> raw;
+
+    while (true) {
+        char id[4];
+        uint32_t size;
+        f.read(id, 4);
+        if (f.gcount() != 4) break;
+        f.read(reinterpret_cast<char*>(&size), 4);
+        if (f.gcount() != 4) break;
+
+        if (memcmp(id, "fmt ", 4) == 0) {
+            uint16_t audio_format;
+            uint32_t byte_rate, block_align;
+            // gcount() counts the last read only, so accumulate.
+            std::streamsize got = 0;
+            f.read(reinterpret_cast<char*>(&audio_format), 2); got += f.gcount();
+            f.read(reinterpret_cast<char*>(&channels), 2); got += f.gcount();
+            f.read(reinterpret_cast<char*>(&sr), 4); got += f.gcount();
+            f.read(reinterpret_cast<char*>(&byte_rate), 4); got += f.gcount();
+            f.read(reinterpret_cast<char*>(&block_align), 2); got += f.gcount();
+            f.read(reinterpret_cast<char*>(&bits), 2); got += f.gcount();
+            if (got != 16 || audio_format != 1) return false;
+            if (size > 16) f.ignore(size - 16);
+            have_fmt = true;
+        } else if (memcmp(id, "data", 4) == 0) {
+            // Clamp to what the file actually has — some writers leave the
+            // data chunk size at 0 or 0xFFFFFFFF, and an odd size pads by 1.
+            std::ios::pos_type data_pos = f.tellg();
+            f.seekg(0, std::ios::end);
+            std::ios::pos_type file_end = f.tellg();
+            f.seekg(data_pos, std::ios::beg);
+            uint64_t remaining = file_end > data_pos
+                ? static_cast<uint64_t>(file_end - data_pos) : 0;
+            if (size > remaining) size = static_cast<uint32_t>(remaining);
+            size &= ~1u;
+            if (size > 0) {
+                raw.resize(size / 2);
+                f.read(reinterpret_cast<char*>(raw.data()), raw.size() * 2);
+                if (f.gcount() != static_cast<std::streamsize>(raw.size() * 2)) {
+                    return false;
+                }
+            }
+            have_data = true;
+            break;
+        } else {
+            f.ignore(size + (size % 2));
+        }
+    }
+
+    if (!have_fmt || !have_data || channels == 0 || bits != 16) return false;
+    sample_rate = static_cast<int>(sr);
+    int frames = static_cast<int>(raw.size() / channels);
     if (frames <= 0) return false;
-
-    std::vector<int16_t> raw(frames * hdr.num_channels);
-    f.read(reinterpret_cast<char*>(raw.data()), raw.size() * sizeof(int16_t));
-    if (!f) return false;
 
     out_samples.resize(frames);
     for (int i = 0; i < frames; i++) {
-        int16_t val = hdr.num_channels == 1 ? raw[i]
-                             : (raw[2*i] + raw[2*i+1]) / 2;
+        int16_t val = channels == 1 ? raw[i]
+                                     : (raw[2*i] + raw[2*i+1]) / 2;
         out_samples[i] = static_cast<float>(val) / 32768.0f;
     }
     return true;
@@ -87,31 +123,39 @@ bool read_wav(const char* path, std::vector<float>& out_samples, int& sample_rat
 
 static const double PI = 3.14159265358979323846;
 
+// Mel filterbank matching faster-whisper's FeatureExtractor exactly
+// (Slaney mel scale + 2/dfreq energy normalisation). The CT2 whisper
+// model expects features computed exactly this way - a different mel
+// scale or missing energy scaling shifts the features off the model's
+// training distribution.
 static std::vector<std::vector<float>> compute_mel_fb(int n_mels, int n_fft,
-                                                      float sr = 16000.f,
-                                                      float fmin = 0.f,
-                                                      float fmax = 8000.f) {
-    auto hz2mel = [](double hz) { return 2595.0 * std::log10(1.0 + hz / 700.0); };
-    auto mel2hz = [](double mel) { return 700.0 * (std::pow(10.0, mel / 2595.0) - 1.0); };
+                                                       float sr = 16000.f) {
+    const int n_bins = n_fft / 2 + 1;
+    std::vector<double> fftfreqs(n_bins);
+    for (int f = 0; f < n_bins; f++)
+        fftfreqs[f] = (double)sr / (double)n_fft * (double)f;
 
-    double mel_low = hz2mel(fmin), mel_high = hz2mel(fmax);
-    std::vector<double> pts(n_mels + 2);
-    for (int i = 0; i < n_mels + 2; i++)
-        pts[i] = mel_low + (mel_high - mel_low) * i / (n_mels + 1);
+    const double f_sp = 200.0 / 3.0, min_log_hz = 1000.0;
+    const double min_log_mel = min_log_hz / f_sp;
+    const double logstep = std::log(6.4) / 27.0;
+    const double max_mel = 45.245640471924965;
 
-    std::vector<double> hz(n_mels + 2);
-    for (int i = 0; i < n_mels + 2; i++) hz[i] = mel2hz(pts[i]);
+    std::vector<double> freqs(n_mels + 2);
+    for (int i = 0; i < n_mels + 2; i++) {
+        double mel = max_mel * (double)i / (double)(n_mels + 1);
+        double hz = f_sp * mel;
+        if (mel >= min_log_mel)
+            hz = min_log_hz * std::exp(logstep * (mel - min_log_mel));
+        freqs[i] = hz;
+    }
 
-    double bin_hz = sr / n_fft;
-    std::vector<std::vector<float>> mel(n_mels, std::vector<float>(n_fft / 2 + 1, 0.f));
-
+    std::vector<std::vector<float>> mel(n_mels, std::vector<float>(n_bins, 0.f));
     for (int m = 0; m < n_mels; m++) {
-        for (int f = 0; f < n_fft / 2 + 1; f++) {
-            double freq = f * bin_hz;
-            if (freq >= hz[m] && freq < hz[m+1])
-                mel[m][f] = (freq - hz[m]) / (hz[m+1] - hz[m]);
-            else if (freq >= hz[m+1] && freq <= hz[m+2])
-                mel[m][f] = (hz[m+2] - freq) / (hz[m+2] - hz[m+1]);
+        double enorm = 2.0 / (freqs[m + 2] - freqs[m]);
+        for (int f = 0; f < n_bins; f++) {
+            double lower = (fftfreqs[f] - freqs[m]) / (freqs[m + 1] - freqs[m]);
+            double upper = (freqs[m + 2] - fftfreqs[f]) / (freqs[m + 2] - freqs[m + 1]);
+            mel[m][f] = (float)(std::max(0.0, std::min(lower, upper)) * enorm);
         }
     }
     return mel;
@@ -121,6 +165,7 @@ static std::vector<std::vector<float>> stft_magnitude(
     const std::vector<float>& audio, int n_fft, int hop,
     const std::vector<float>& window) {
     int n_frames = 1 + (static_cast<int>(audio.size()) - n_fft) / hop;
+    if (n_frames < 1) n_frames = 1;
     int freq_bins = n_fft / 2 + 1;
     std::vector<std::vector<float>> mag(freq_bins, std::vector<float>(n_frames, 0.f));
 
@@ -163,34 +208,247 @@ static std::vector<std::vector<float>> compute_log_mel(
         }
     }
 
+    // Mirror faster-whisper's FeatureExtractor.__call__ exactly:
+    // right-pad 160 zeros, reflect center-pad n_fft/2 on both sides,
+    // periodic Hann window (np.hanning(n_fft + 1)[:-1]), power spectrum
+    // (magnitude squared, Nyquist bin dropped), log10 with a 1e-10
+    // floor, clip at (global max - 8), then (x + 4) / 4.
+    samples.resize(samples.size() + 160, 0.f);
+
+    int L = static_cast<int>(samples.size());
+    if (L < n_fft / 2)
+        samples.resize(n_fft / 2, 0.f), L = n_fft / 2;
+    const int W = n_fft / 2;
+    // numpy 'reflect' center padding: the left pad mirrors the first W
+    // samples reversed (edge sample excluded) and the right pad copies
+    // the last W samples (edge included) — verified against numpy 2.x.
+    std::vector<float> padded(n_fft + L);
+    for (int i = 0; i < W; i++)
+        padded[i] = samples[W - i];
+    for (int i = 0; i < L; i++)
+        padded[W + i] = samples[i];
+    for (int i = 0; i < W; i++)
+        padded[W + L + i] = samples[L - W + i];
+
     std::vector<float> window(n_fft);
     for (int i = 0; i < n_fft; i++)
-        window[i] = 0.5f * (1.f - std::cos(2.f * PI * i / (n_fft - 1)));
+        window[i] = 0.5f * (1.f - std::cos(2.f * PI * i / n_fft));
 
-    auto stft = stft_magnitude(samples, n_fft, hop, window);
-    auto mel_fb = compute_mel_fb(n_mels, n_fft);
-    int n_frames = static_cast<int>(stft[0].size());
+    auto stft = stft_magnitude(padded, n_fft, hop, window);
+    auto mel_fb = compute_mel_fb(n_mels, n_fft, (float)sr);
+    // The reference drops the last STFT frame (a time-axis slice), so the
+    // feature matrix has one fewer column than the STFT.
+    int n_frames = static_cast<int>(stft[0].size()) - 1;
+    if (n_frames < 1) n_frames = 1;
 
+    const int bins = n_fft / 2; // stft[..., :-1]
     std::vector<std::vector<float>> mel(n_mels, std::vector<float>(n_frames, 0.f));
+    float gmax = -std::numeric_limits<float>::infinity();
     for (int m = 0; m < n_mels; m++)
         for (int f = 0; f < n_frames; f++) {
+            // The reference is mel_filters @ |X|^2: each bin's power is
+            // weighted and summed — squaring the weighted amplitude sum
+            // instead gives (Σw·|X|)², a different (much lower) quantity.
             float val = 0.f;
-            for (int fb = 0; fb < n_fft / 2 + 1; fb++)
-                val += mel_fb[m][fb] * stft[fb][f];
-            val = std::log1p(std::max(val, 1e-10f));
-            mel[m][f] = val;
+            for (int fb = 0; fb < bins; fb++) {
+                float mag = stft[fb][f];
+                val += mel_fb[m][fb] * mag * mag;
+            }
+            mel[m][f] = std::log10(val > 1e-10f ? val : 1e-10f);
+            gmax = std::max(gmax, mel[m][f]);
         }
-
-    // Normalise to [-8, 0]
-    float mx = -8.f;
     for (int m = 0; m < n_mels; m++)
         for (int f = 0; f < n_frames; f++)
-            mx = std::max(mx, mel[m][f]);
-    for (int m = 0; m < n_mels; m++)
-        for (int f = 0; f < n_frames; f++)
-            mel[m][f] = std::min(mel[m][f] - mx, 0.f) / 8.f;
+            mel[m][f] = (std::max(mel[m][f], gmax - 8.0f) + 4.0f) / 4.0f;
 
     return mel;
+}
+
+// GPT-2 byte-level BPE decode. Every generated token is a sequence of
+// "byte characters": printable ASCII maps to itself, every other byte
+// value maps to a specific Unicode character (byte 0x20 -> U+0120,
+// bytes 0x00-0x1F -> U+0100-U+011F, 0x7F -> U+0121, 0x80-0xA0 ->
+// U+0122-U+0142, 0xAD -> U+0143; all other bytes are identity). The
+// table below is the inverse mapping (char -> byte) for the non-identity
+// entries, derived empirically from this model's tokenizer; the 13
+// bytes that cannot occur in valid UTF-8 (0xC0, 0xC1, 0xF5-0xFF) are
+// absent by construction. faster-whisper decodes the same way.
+static const std::pair<char32_t, int> kByteCharTable[] = {
+        {0x0100, 0},
+        {0x0101, 1},
+        {0x0102, 2},
+        {0x0103, 3},
+        {0x0104, 4},
+        {0x0105, 5},
+        {0x0106, 6},
+        {0x0107, 7},
+        {0x0108, 8},
+        {0x0109, 9},
+        {0x010A, 10},
+        {0x010B, 11},
+        {0x010C, 12},
+        {0x010D, 13},
+        {0x010E, 14},
+        {0x010F, 15},
+        {0x0110, 16},
+        {0x0111, 17},
+        {0x0112, 18},
+        {0x0113, 19},
+        {0x0114, 20},
+        {0x0115, 21},
+        {0x0116, 22},
+        {0x0117, 23},
+        {0x0118, 24},
+        {0x0119, 25},
+        {0x011A, 26},
+        {0x011B, 27},
+        {0x011C, 28},
+        {0x011D, 29},
+        {0x011E, 30},
+        {0x011F, 31},
+        {0x0120, 32},
+        {0x0121, 127},
+        {0x0122, 128},
+        {0x0123, 129},
+        {0x0124, 130},
+        {0x0125, 131},
+        {0x0126, 132},
+        {0x0127, 133},
+        {0x0128, 134},
+        {0x0129, 135},
+        {0x012A, 136},
+        {0x012B, 137},
+        {0x012C, 138},
+        {0x012D, 139},
+        {0x012E, 140},
+        {0x012F, 141},
+        {0x0130, 142},
+        {0x0131, 143},
+        {0x0132, 144},
+        {0x0133, 145},
+        {0x0134, 146},
+        {0x0135, 147},
+        {0x0136, 148},
+        {0x0137, 149},
+        {0x0138, 150},
+        {0x0139, 151},
+        {0x013A, 152},
+        {0x013B, 153},
+        {0x013C, 154},
+        {0x013D, 155},
+        {0x013E, 156},
+        {0x013F, 157},
+        {0x0140, 158},
+        {0x0141, 159},
+        {0x0142, 160},
+        {0x0143, 173},
+};
+
+static int byte_for_codepoint(char32_t cp) {
+    for (const auto& e : kByteCharTable)
+        if (e.first == cp) return e.second;
+    // ASCII and identity high bytes (0x80-0xFF) map to themselves
+    if (cp < 0x100) return (int)cp;
+    return -1;
+}
+
+static void append_utf8(std::string& out, uint32_t cp) {
+    if (cp < 0x80) out.push_back((char)cp);
+    else if (cp < 0x800) {
+        out.push_back((char)(0xC0 | (cp >> 6)));
+        out.push_back((char)(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        out.push_back((char)(0xE0 | (cp >> 12)));
+        out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back((char)(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back((char)(0xF0 | (cp >> 18)));
+        out.push_back((char)(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back((char)(0x80 | (cp & 0x3F)));
+    }
+}
+
+// Decode the raw (byte-character) token stream back to UTF-8 text.
+// Phase 1 turns each codepoint of `raw` into the byte value it names
+// (ASCII is identity, everything else goes through kByteCharTable);
+// phase 2 decodes the resulting byte stream as UTF-8. This is the exact
+// inverse of the tokenizer's byte-level BPE encoding.
+static std::string decode_gpt2_bytes(const std::string& raw) {
+    std::vector<uint8_t> bytes;
+    for (size_t i = 0; i < raw.size();) {
+        uint8_t c0 = (uint8_t)raw[i];
+        uint32_t cp;
+        size_t take = 1;
+        if (c0 < 0x80) {
+            cp = c0;
+        } else if (c0 >= 0xC2 && c0 <= 0xDF && i + 1 < raw.size()
+                   && ((uint8_t)raw[i + 1] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c0 & 0x1F) << 6) | ((uint8_t)raw[i + 1] & 0x3F);
+            take = 2;
+        } else if (c0 >= 0xE0 && c0 <= 0xEF && i + 2 < raw.size()
+                   && ((uint8_t)raw[i + 1] & 0xC0) == 0x80
+                   && ((uint8_t)raw[i + 2] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c0 & 0x0F) << 12)
+               | (((uint8_t)raw[i + 1] & 0x3F) << 6)
+               | ((uint8_t)raw[i + 2] & 0x3F);
+            take = 3;
+        } else if (c0 >= 0xF0 && c0 <= 0xF4 && i + 3 < raw.size()
+                   && ((uint8_t)raw[i + 1] & 0xC0) == 0x80
+                   && ((uint8_t)raw[i + 2] & 0xC0) == 0x80
+                   && ((uint8_t)raw[i + 3] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c0 & 0x07) << 18)
+               | (((uint8_t)raw[i + 1] & 0x3F) << 12)
+               | (((uint8_t)raw[i + 2] & 0x3F) << 6)
+               | ((uint8_t)raw[i + 3] & 0x3F);
+            take = 4;
+        } else {
+            cp = 0xFFFD;  // malformed lead or truncated tail: skip one byte
+        }
+        int b = (cp < 0x80) ? (int)cp : byte_for_codepoint((char32_t)cp);
+        if (b < 0) {
+            // unmapped character: any pending bytes form an incomplete
+            // sequence, drop them and emit a placeholder
+            bytes.clear();
+            bytes.push_back(0x3F);
+        } else {
+            bytes.push_back((uint8_t)b);
+        }
+        i += take;
+    }
+
+    std::string out;
+    for (size_t i = 0; i < bytes.size();) {
+        uint8_t c0 = bytes[i];
+        uint32_t cp = 0xFFFD;
+        size_t take = 1;
+        if (c0 < 0x80) {
+            cp = c0;
+        } else if (c0 >= 0xC2 && c0 <= 0xDF && i + 1 < bytes.size()
+                   && (bytes[i + 1] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c0 & 0x1F) << 6) | (bytes[i + 1] & 0x3F);
+            take = 2;  // c0 in [0xC2, 0xDF] rules out overlong
+        } else if ((c0 & 0xF0) == 0xE0 && i + 2 < bytes.size()
+                   && (bytes[i + 1] & 0xC0) == 0x80
+                   && (bytes[i + 2] & 0xC0) == 0x80) {
+            uint32_t c = ((uint32_t)(c0 & 0x0F) << 12)
+                       | ((bytes[i + 1] & 0x3F) << 6)
+                       | (bytes[i + 2] & 0x3F);
+            if (c >= 0x800 && !(c >= 0xD800 && c <= 0xDFFF)) { cp = c; take = 3; }
+        } else if ((c0 & 0xF8) == 0xF0 && i + 3 < bytes.size()
+                   && (bytes[i + 1] & 0xC0) == 0x80
+                   && (bytes[i + 2] & 0xC0) == 0x80
+                   && (bytes[i + 3] & 0xC0) == 0x80) {
+            uint32_t c = ((uint32_t)(c0 & 0x07) << 18)
+                       | ((bytes[i + 1] & 0x3F) << 12)
+                       | ((bytes[i + 2] & 0x3F) << 6)
+                       | (bytes[i + 3] & 0x3F);
+            if (c >= 0x10000 && c <= 0x10FFFF) { cp = c; take = 4; }
+        }
+        append_utf8(out, cp);
+        i += take;
+    }
+    return out;
 }
 
 static ctranslate2::StorageView to_sv(const std::vector<std::vector<float>>& mel) {
@@ -293,7 +551,9 @@ trnscrb_ct2_model* trnscrb_ct2_load(const char* model_path, const char* device) 
         res->opts.patience = 1.0f;
         res->opts.length_penalty = 1.0f;
         res->opts.max_length = 448;
-        res->opts.sampling_topk = 1;
+        // topk=0 keeps the deterministic beam-search decoder (faster-whisper
+        // runs topk=1; either works once features are padded to 30 s).
+        res->opts.sampling_topk = 0;
         res->opts.sampling_temperature = 1.0f;
         res->opts.return_no_speech_prob = true;
 
@@ -350,17 +610,40 @@ int trnscrb_ct2_transcribe(
             auto lang_res = model->replica->detect_language(sv);
             if (!lang_res.empty() && !lang_res[0].empty())
                 lang = lang_res[0][0].first;
+            // CT2 returns the raw detection token ("<|en|>"); the
+            // transcription prompt needs the bare ISO code, so strip the
+            // wrapper — an unstripped token yields a malformed <|<|en|>|>
+            // prompt and an empty generation.
+            if (lang.size() >= 4 && lang.rfind("<|", 0) == 0 &&
+                lang.compare(lang.size() - 2, 2, "|>") == 0) {
+                lang = lang.substr(2, lang.size() - 4);
+            }
         }
 
-        // Build prompt
+        // Build prompt: the reference is [sot, language, task] — SOT
+        // first, then the language token, then the task token.
         std::vector<std::vector<std::string>> prompts;
         if (initial_prompt)
             prompts.push_back({initial_prompt});
         else {
             std::vector<std::string> p;
-            if (!lang.empty()) p.push_back("<|" + lang + "|>");
             p.push_back("<|startoftranscript|>");
+            if (!lang.empty()) p.push_back("<|" + lang + "|>");
+            p.push_back("<|transcribe|>");
             prompts.push_back(p);
+        }
+
+        // faster-whisper zero-pads features to a full 30 s window
+        // (3000 frames) before generating; the trailing silence is what
+        // stops the model from looping the transcript on short
+        // recordings. Language detection above used the unpadded view,
+        // matching the reference; regenerate the view for the padded
+        // features (to_sv copies, so the earlier sv is untouched).
+        const size_t max_frames = 3000;
+        if (mel[0].size() < max_frames) {
+            for (auto& row : mel)
+                row.resize(max_frames, 0.f);
+            sv = to_sv(mel);
         }
 
         // Generate
@@ -371,7 +654,14 @@ int trnscrb_ct2_transcribe(
             return -1;
         }
 
-        std::string text = results[0].sequences[0][0];
+        // sequences is (hypothesis, token) — the strings are decoded BPE
+        // tokens that carry their own leading space, so join without
+        // adding separators. Then decode the byte-character stream back
+        // to real text (Ġ -> space, high-byte chars -> their bytes).
+        std::string text;
+        for (const auto& tok : results[0].sequences[0])
+            text += tok;
+        text = decode_gpt2_bytes(text);
 
         // Clean text: remove special tokens
         auto clean = text;

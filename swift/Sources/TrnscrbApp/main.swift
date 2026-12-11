@@ -1,552 +1,1030 @@
 #if os(macOS)
-import Foundation
 import AppKit
+import EventKit
+import Foundation
+import UserNotifications
 import TrnscrbCore
+import TrnscrbCT2
+import TrnscrbObjC
 
 /// macOS menu bar app entry point.
 ///
 /// States:
-///   idle        — mic icon, Start enabled, Stop disabled
-///   recording   — red icon, Start disabled, Stop enabled
-///   transcribing— red icon, transcribing
+///   idle         — mic icon, Start enabled, Stop disabled
+///   recording    — filled mic icon + elapsed title, Stop enabled
+///   transcribing — waveform icon, all actions disabled
 @main
 struct TrnscrbMenuApp {
     static func main() {
+        if CommandLine.arguments.contains("--selftest")
+            || ProcessInfo.processInfo.environment["TRNSCRB_SELFTEST"] != nil {
+            exit(Self.selftest())
+        }
+        installUncaughtExceptionHandler()
         let app = TrnscrbApplication()
         app.run()
+    }
+
+    /// An uncaught Objective-C exception must never silently suspend a
+    /// thread — log it (name, reason, stack) and terminate so it shows up
+    /// in the logs instead of vanishing into HIServices' exception
+    /// machinery.
+    private static func installUncaughtExceptionHandler() {
+        NSSetUncaughtExceptionHandler { ex in
+            let lines = [
+                "UNCAUGHT OBJC EXCEPTION: \(ex.name)",
+                "reason: \(ex.reason ?? "")",
+            ] + ex.callStackSymbols
+            let text = lines.joined(separator: "\n") + "\n"
+            FileHandle.standardError.write(Data(text.utf8))
+            let url = URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent("Library/Logs/trnscrb-uncaught.log")
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+            exit(13)
+        }
+    }
+
+    /// Synchronous diagnostics — the model bootstrap + warm-up + backlog
+    /// path on the main thread, so an uncaught exception prints to the
+    /// terminal instead of being swallowed by a background thread.
+    /// Parity with the Python app's `trnscrb doctor` for the Swift build.
+    private static func selftest() -> Int32 {
+        var storage = StoragePaths.standard
+        // Optional isolated test target: transcribe a scratch notes dir
+        // without touching the real one. Config dir stays standard so the
+        // model store still resolves (no download triggered).
+        if let notesOverride = ProcessInfo.processInfo.environment["TRNSCRB_NOTES_DIR"] {
+            storage = StoragePaths(
+                notesDir: URL(fileURLWithPath: notesOverride),
+                configDir: StoragePaths.standard.configDir
+            )
+        }
+        let size = Settings.get("model_size")?.string ?? "small"
+        var dir = ModelBootstrap.resolveWhisperModelDir(size: size, storage)
+        if dir == nil {
+            do {
+                dir = try ModelBootstrap.downloadWhisperModel(
+                    size: size, storage, token: Settings.readHFToken())
+                print("downloaded whisper \(size)")
+            } catch {
+                print("whisper download failed: \(error)")
+                return 2
+            }
+        }
+        guard let dir else {
+            print("whisper model not found (size \(size))")
+            return 2
+        }
+        print("whisper model: \(dir.path)")
+
+        let transcriber = CT2Transcriber()
+        do {
+            try transcriber.load(modelPath: dir.path, device: "cpu")
+            print("ctranslate2 model loaded")
+        } catch {
+            print("ctranslate2 load failed: \(error)")
+            return 3
+        }
+
+        if ModelBootstrap.hasDiarizationModels(storage) {
+            let d = ONNXDiarizer(modelDir: ModelBootstrap.diarizationDir(storage))
+            print("diarization: \(d.isAvailable ? "available" : "model present but failed to load")")
+        } else {
+            print("diarization: no ONNX models (run swift/Scripts/export_onnx_models.py)")
+        }
+
+        let cluster = Settings.get("cluster_voices")?.bool ?? false
+        let written = processPending(backend: transcriber, clusterVoices: cluster, paths: storage)
+        print("backlog: \(written.count) transcript(s) written")
+        return 0
     }
 }
 
 // MARK: - Application delegate
 
 final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Sendable {
-    private let statusItem: NSStatusItem
-    private var menu: NSMenu?
-    private var recorder: Recorder?
-    private let transcriber = CT2Transcriber()
+    // Core services
     private let logger = TrnscrbLog.shared
     private let storage = StoragePaths.standard
+    private let transcriber = CT2Transcriber()
+    private let diarizer: DiarizerBackend
+    private let statusItem: NSStatusItem
 
-    /// Recording states.
-    private enum State {
-        case idle, watching, recording, transcribing
-    }
+    /// Serializes transcribe calls: the CT2 shim holds one global model
+    /// handle, and a meeting stop must never transcribe under an active
+    /// dictation (or vice versa) on two threads.
+    private let transcribeLock = NSLock()
+
+    // MARK: State
+
+    private enum State { case idle, recording, transcribing }
     private var state: State = .idle
 
-    /// Start time for elapsed display.
+    /// Meeting recording.
+    private var meetingRecorder: Recorder?
+    private var meetingName = ""
     private var startedAt: Date?
-
-    /// Elapsed time display timer.
     private var durationTimer: Timer?
 
-    /// Background transcription thread.
-    private var transcribeThread: Thread?
-
-    /// Dictation state.
+    /// Dictation. Mutually exclusive with a meeting: the guards below refuse
+    /// a second capture, mirroring the Python app's shared recorder field.
+    private var dictationRecorder: Recorder?
     private var dictationMode: DictationPreset?
+    private var dictationSaveNote = true
     private var dictationStartedAt: Date?
+    private let dictationWatchdogStop = StopFlag()
 
-    /// PTT (push-to-talk) monitor.
+    /// PTT (push-to-talk).
     private var pttMonitor: PTTMonitor?
-    private var pttActive = false
+    private var pttCapture: PTTCapture?
+    private var pttUserDisabled = false
+    private var pttTimer: Timer?
+    private var pttNoPermissionNotified = false
 
-    /// Auto-transcribe setting.
+    /// Auto-transcribe watcher (simplified MicWatcher).
+    private enum WatcherMode { case off, primed, meeting }
+    private var watcherMode: WatcherMode = .off
     private var autoRecord = false
+    private var watcherTimer: Timer?
+    private var watcherWarmingSince: Date?
+    private var watcherLastSpeech: Date?
+    private var watcherPrimedSince: Date?
 
-    /// Whether the status button shows elapsed recording time.
-    private var showDuration = false
+    /// Set by the watcher's quiet-stop before it calls the meeting stop, so a
+    /// short blip under the minimum length is discarded rather than
+    /// transcribed into a fake meeting file.
+    private var stopWasAutoQuiet = false
 
-    /// Menu item references.
+    // MARK: Menu items
+
+    private var menu: NSMenu?
     private var startItem: NSMenuItem?
     private var stopItem: NSMenuItem?
     private var autoItem: NSMenuItem?
+    private var summaryItem: NSMenuItem?
+    private var integrateItem: NSMenuItem?
     private var bookmarkItem: NSMenuItem?
+    private var dictAutostopItem: NSMenuItem?
+    private var stopDictItem: NSMenuItem?
+    private var pttItem: NSMenuItem?
     private var voicesItem: NSMenuItem?
     private var openLatestItem: NSMenuItem?
-    private var quitItem: NSMenuItem?
-    private var pttItem: NSMenuItem?
+    private var healthItem: NSMenuItem?
+
+    private var calendarCache: (title: String?, at: Date)?
+
+    // MARK: Init
 
     override init() {
+        self.diarizer = Self.makeDiarizer()
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
-
-        // Set up the status item button
         statusItem.button?.image = NSImage(systemSymbolName: "mic", accessibilityDescription: "Trnscrb")
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(toggleMenu(_:))
-        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
     }
 
     func run() {
-        let nsApp = NSApplication.shared
-        nsApp.delegate = self
-        nsApp.activate(ignoringOtherApps: true)
+        let app = NSApplication.shared
+        app.delegate = self
         createMenu()
-        nsApp.run()
+        app.run()
     }
 
-    // MARK: - NSApplicationDelegate
+    // MARK: NSApplicationDelegate
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        startup()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        shutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return false
+        false
     }
 
-    // MARK: - Menu
+    // MARK: Startup / shutdown
 
-    private func createMenu() {
-        menu = NSMenu(title: "Trnscrb")
-        menu?.autoenablesItems = false
+    private func startup() {
+        logger.info("trnscrb (Swift) starting")
 
-        startItem = menu?.addItem(withTitle: "Start Transcribing", action: #selector(startRecording(_:)), keyEquivalent: "")
-        stopItem = menu?.addItem(withTitle: "Stop Transcribing", action: #selector(stopRecording(_:)), keyEquivalent: "")
-        menu?.addItem(NSMenuItem.separator())
+        recoverOrphanedRecordings()
+        Storage.clearLiveSession(paths: storage)
+        Storage.finalizeOrphanedLiveMarkers(paths: storage)
+        Storage.ensureNotesDir(storage)
+        Storage.applyRetention(storage)
+        _ = noteStart(storage)
 
-        autoItem = menu?.addItem(withTitle: "Auto-transcribe: Off", action: #selector(toggleAutoRecord(_:)), keyEquivalent: "")
-        autoItem?.target = self
-
-        menu?.addItem(NSMenuItem.separator())
-
-        // Dictation submenu
-        let dictationMenu = NSMenu(title: "Dictation")
-
-        let messageItem = dictationMenu.addItem(
-            withTitle: "Message to Clipboard",
-            action: #selector(startDictationMessage(_:)),
-            keyEquivalent: ""
-        )
-        messageItem.target = self
-
-        let brainDumpItem = dictationMenu.addItem(
-            withTitle: "Brain Dump",
-            action: #selector(startDictationBrain(_:)),
-            keyEquivalent: ""
-        )
-        brainDumpItem.target = self
-
-        let pttItem = dictationMenu.addItem(
-            withTitle: "PTT: off",
-            action: #selector(togglePTT(_:)),
-            keyEquivalent: ""
-        )
-        pttItem.target = self
-        self.pttItem = pttItem
-
-        let recordPTTItem = dictationMenu.addItem(
-            withTitle: "Record PTT Key…",
-            action: #selector(recordPTTKey(_:)),
-            keyEquivalent: ""
-        )
-        recordPTTItem.target = self
-
-        let stopDictItem = dictationMenu.addItem(
-            withTitle: "Stop Dictation",
-            action: #selector(stopDictation(_:)),
-            keyEquivalent: ""
-        )
-        stopDictItem.target = self
-
-        let dictationItem = NSMenuItem()
-        dictationItem.submenu = dictationMenu
-        menu?.addItem(dictationItem)
-        menu?.addItem(NSMenuItem.separator())
-
-        // Storage
-        bookmarkItem = menu?.addItem(
-            withTitle: "Bookmark This Moment",
-            action: #selector(addBookmark(_:)),
-            keyEquivalent: ""
-        )
-        bookmarkItem?.target = self
-
-        voicesItem = menu?.addItem(
-            withTitle: "Label Voices…",
-            action: #selector(labelVoices(_:)),
-            keyEquivalent: ""
-        )
-        voicesItem?.target = self
-
-        openLatestItem = menu?.addItem(
-            withTitle: "Open Latest",
-            action: #selector(openLatest(_:)),
-            keyEquivalent: ""
-        )
-        openLatestItem?.target = self
-
-        menu?.addItem(NSMenuItem.separator())
-
-        // Settings submenu
-        let settingsMenu = NSMenu(title: "Settings")
-        settingsMenu.addItem(withTitle: "Provider…", action: nil, keyEquivalent: "")
-        settingsMenu.addItem(withTitle: "Endpoint…", action: #selector(editEndpoint(_:)), keyEquivalent: "")
-        settingsMenu.addItem(withTitle: "API Key…", action: #selector(editApiKey(_:)), keyEquivalent: "")
-        settingsMenu.addItem(withTitle: "Test Endpoint & Load Models", action: #selector(testEndpoint(_:)), keyEquivalent: "")
-        let settingsItem = NSMenuItem()
-        settingsItem.submenu = settingsMenu
-        menu?.addItem(settingsItem)
-
-        menu?.addItem(NSMenuItem.separator())
-        menu?.addItem(withTitle: "Open Notes Folder", action: #selector(openFolder(_:)), keyEquivalent: "")
-        menu?.addItem(NSMenuItem.separator())
-        quitItem = menu?.addItem(withTitle: "Quit", action: #selector(quitApp(_:)), keyEquivalent: "")
-        quitItem?.target = self
-
-        statusItem.menu = menu
-
-        updateState(.idle)
-    }
-
-    // MARK: - Recording
-
-    @objc private func toggleMenu(_ sender: AnyObject?) {
-        // Right-click to open menu
-    }
-
-    @objc private func startRecording(_ sender: AnyObject?) {
-        guard state != .recording else { return }
-
-        do {
-            recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
-            try recorder?.start()
-            state = .recording
-            startedAt = Date()
-            showDuration = true
-            updateState(.recording)
-            logger.info("Recording started")
-            startDurationTimer()
-        } catch {
-            logger.error("Failed to start recording: \(error)")
-        }
-    }
-
-    @objc private func stopRecording(_ sender: AnyObject?) {
-        guard state == .recording, let path = recorder?.stop() else { return }
-
-        state = .transcribing
-        updateState(.transcribing)
-        logger.info("Recording stopped: \(path.lastPathComponent)")
-
-        // Transcribe in background
-        transcribeInThread(path: path, meetingName: "Meeting")
-    }
-
-    @objc private func toggleAutoRecord(_ sender: AnyObject?) {
-        autoRecord.toggle()
-        if let item = sender as? NSMenuItem {
-            item.title = autoRecord ? "Auto-transcribe: On ✓" : "Auto-transcribe: Off"
-        }
-        logger.info("Auto-transcribe: \(autoRecord ? "on" : "off")")
-    }
-
-    @objc private func addBookmark(_ sender: AnyObject?) {
-        guard state == .recording else {
-            logger.info("No recording to bookmark")
-            return
-        }
-        logger.info("Bookmark added")
-        _showNotification(title: "Trnscrb", subtitle: "Bookmark", message: "Bookmark added to current recording")
-    }
-
-    @objc private func openLatest(_ sender: AnyObject?) {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: storage.notesDir,
-            includingPropertiesForKeys: [.contentModificationDateKey]
-        ))?.filter { $0.pathExtension == "txt" }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-
-        if let latest = files?.first {
-            NSWorkspace.shared.open(latest)
-        } else {
-            logger.info("No transcripts to open")
-        }
-    }
-
-    @objc private func openFolder(_ sender: AnyObject?) {
-        NSWorkspace.shared.open(storage.notesDir)
-    }
-
-    @objc private func editEndpoint(_ sender: AnyObject?) {
-        logger.info("Edit endpoint (to be implemented)")
-    }
-
-    @objc private func editApiKey(_ sender: AnyObject?) {
-        logger.info("Edit API key (to be implemented)")
-    }
-
-    @objc private func testEndpoint(_ sender: AnyObject?) {
-        logger.info("Test endpoint (to be implemented)")
-    }
-
-    @objc private func labelVoices(_ sender: AnyObject?) {
-        logger.info("Label voices (to be implemented)")
-    }
-
-    @objc private func quitApp(_ sender: AnyObject?) {
-        NSApplication.shared.terminate(nil)
-    }
-
-    // MARK: - Dictation
-
-    @objc private func startDictationMessage(_ sender: AnyObject?) {
-        guard dictationMode == nil else { return }
-        do {
-            recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
-            try recorder?.start()
-            dictationMode = .message
-            dictationStartedAt = Date()
-            stopItem?.title = "Stop Dictation"
-            _showNotification(title: "Trnscrb", subtitle: "Dictation — Message", message: "Speak into mic — press Stop Dictation to finish")
-            logger.info("Dictation started: message mode")
-        } catch {
-            logger.error("Failed to start dictation: \(error)")
-        }
-    }
-
-    @objc private func startDictationBrain(_ sender: AnyObject?) {
-        guard dictationMode == nil else { return }
-        do {
-            recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
-            try recorder?.start()
-            dictationMode = .brainDump
-            dictationStartedAt = Date()
-            stopItem?.title = "Stop Dictation"
-            _showNotification(title: "Trnscrb", subtitle: "Dictation — Brain Dump", message: "Speak into mic — press Stop Dictation to finish")
-            logger.info("Dictation started: brain dump")
-        } catch {
-            logger.error("Failed to start dictation: \(error)")
-        }
-    }
-
-    @objc private func stopDictation(_ sender: AnyObject?) {
-        guard let audioPath = recorder?.stop() else { return }
-        logger.info("Dictation stopped (manual)")
-
-        // Transcribe in background
-        if let preset = dictationMode {
-            dictationInThread(preset: preset, startedAt: dictationStartedAt ?? Date(), audioPath: audioPath)
-            dictationMode = nil
-            dictationStartedAt = nil
-            stopItem?.title = "Stop Transcribing"
-        } else {
-            logger.info("No dictation mode active")
-        }
-    }
-
-    @objc private func recordPTTKey(_ sender: AnyObject?) {
-        let capture = PTTCapture { [weak self] code, mods in
+        // A recovered restart loop must stop being reported once the app has
+        // been up long enough to be healthy.
+        Timer.scheduledTimer(withTimeInterval: HEALTHY_UPTIME_SECS, repeats: false) { [weak self] _ in
             guard let self else { return }
-
-            // Build the spec from captured values.
-            let keyName = pttKeyName(code) ?? "keycode:\(code)"
-            let spec = canonicalSpec(keyName: keyName, flags: mods)
-            logger.info("PTT key recorded: \(spec)")
-
-            // Save to settings.
-            Settings.put("dictation_ptt_key", .string(spec))
-
-            DispatchQueue.main.async {
-                self._showNotification(
-                    title: "Trnscrb",
-                    subtitle: "PTT key recorded",
-                    message: "Save as: \(spec)"
-                )
-            }
+            noteHealthyUptime(self.storage)
+            clearStarts(self.storage)
+            self.logger.info("Health: startup marked OK after \(Int(HEALTHY_UPTIME_SECS))s")
         }
 
-        if capture.start() {
-            _showNotification(
-                title: "Trnscrb",
-                subtitle: "Record PTT Key",
-                message: "Press any key combo now (e.g. ctrl+alt+f8)"
-            )
-            logger.info("PTT key capture started")
-        } else {
-            logger.error("PTT key capture failed (missing Input Monitoring grant?)")
-            _showNotification(
-                title: "Trnscrb",
-                subtitle: "PTT capture failed",
-                message: "Grant Input Monitoring in System Settings → Privacy"
-            )
+        if Settings.get("auto_record")?.bool == true {
+            autoRecord = true
+            autoItem?.title = "Auto-transcribe: On ✓"
+            startWatcher()
         }
+        if Settings.get("auto_enrich")?.bool == true {
+            summaryItem?.title = "Meeting summary: On ✓"
+        }
+        if Settings.get("auto_integrate")?.bool == true {
+            integrateItem?.title = "Auto-integrate notes: On ✓"
+        }
+        if Settings.get("dictation_auto_stop")?.bool == false {
+            dictAutostopItem?.title = "Auto-stop on silence: Off"
+        }
+
+        startPTTTimer()
+        warmupModels()
+
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+        updateState()
     }
 
-    @objc private func togglePTT(_ sender: AnyObject?) {
-        if pttActive {
-            pttMonitor?.stop()
-            pttMonitor = nil
-            pttActive = false
-            pttItem?.title = "PTT: off"
-            logger.info("PTT disabled")
-        } else {
-            // Parse PTT key from settings.
-            let pttSpec = Settings.get("dictation_ptt_key")?.string ?? "ctrl+alt+f8"
-            guard let pttKey = parsePTTKey(pttSpec) else {
-                logger.error("Invalid PTT key spec: \(pttSpec)")
-                return
-            }
+    private func shutdown() {
+        shutdownCalled = true
+        watcherTimer?.invalidate()
+        pttTimer?.invalidate()
+        durationTimer?.invalidate()
+        pttMonitor?.stop()
+        pttMonitor = nil
+        pttCapture?.stop()
+        pttCapture = nil
+        dictationWatchdogStop.set()
 
-            let onStart: () -> Bool = { [weak self] in
-                guard let self else { return false }
-                // Start dictation recording (message mode)
-                do {
-                    self.recorder = Recorder(tempDirectory: URL(fileURLWithPath: "/tmp"))
-                    try self.recorder?.start()
-                    self.dictationMode = .message
-                    self.dictationStartedAt = Date()
-                    self.pttActive = true
-                    self._showNotification(
-                        title: "Trnscrb",
-                        subtitle: "PTT active",
-                        message: "Hold key to record, release to transcribe"
-                    )
-                    return true
-                } catch {
-                    self.logger.error("PTT recording failed: \(error)")
-                    return false
-                }
+        // Never discard a live recording: preserve the audio so the next
+        // startup's backlog pass can transcribe it.
+        if state == .recording, let rec = meetingRecorder {
+            if let wav = rec.stop() {
+                let started = startedAt ?? Date()
+                Storage.preserveAudio(wav, meetingName: meetingName, startedAt: started,
+                                      reason: "App quit during recording", paths: storage)
             }
-
-            let onStop: () -> Void = { [weak self] in
-                guard let self, let audioPath = self.recorder?.stop() else { return }
-                self.logger.info("PTT stopped, transcribing")
-                // Transcribe in background
-                self.dictationInThread(preset: .message, startedAt: self.dictationStartedAt ?? Date(), audioPath: audioPath)
-                self.dictationMode = nil
-                self.dictationStartedAt = nil
-                self.pttActive = false
-            }
-
-            let monitor = PTTMonitor(key: pttKey, onStart: onStart, onStop: onStop)
-            if monitor.start() {
-                self.pttMonitor = monitor
-                self.pttActive = true
-                pttItem?.title = "PTT: on (\(pttKey.display))"
-                logger.info("PTT enabled: \(pttSpec)")
-            } else {
-                logger.error("PTT start failed (missing Input Monitoring grant?)")
-                _showNotification(
-                    title: "Trnscrb",
-                    subtitle: "PTT failed",
-                    message: "Grant Input Monitoring in System Settings → Privacy"
-                )
+            Storage.clearLiveSession(paths: storage)
+            logger.warning("Shutdown: preserved live recording")
+        }
+        if let rec = dictationRecorder {
+            if let wav = rec.stop() {
+                Storage.preserveAudio(wav, meetingName: "dictation",
+                                      startedAt: dictationStartedAt ?? Date(),
+                                      reason: "App quit during dictation", paths: storage)
             }
         }
     }
 
-    // MARK: - Transcription thread (meetings)
+    /// Rescue recordings left behind by a crash, kill, or logout. Orphaned
+    /// temp WAVs are repaired and moved into the notes folder rather than
+    /// deleted — audio is the one thing that cannot be regenerated.
+    private func recoverOrphanedRecordings() {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: tmp, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
+        ) else { return }
 
-    private func transcribeInThread(path: URL, meetingName: String) {
+        let now = Date()
+        let minBytes = Int64(44 + 20 * 16_000 * 2)  // 20 s of 16-bit mono
+        for f in entries where f.lastPathComponent.hasPrefix("trnscrb-") && f.pathExtension == "wav" {
+            guard let mtime = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            else { continue }
+            if now.timeIntervalSince(mtime) < 120 { continue }  // possibly still being written
+            let size = (try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            if size < minBytes {
+                try? FileManager.default.removeItem(at: f)
+                continue
+            }
+            _ = try? finalizeWavHeader(f)
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = .current
+            let dest = storage.notesDir.appendingPathComponent("\(df.string(from: mtime))_recovered-recording.wav")
+            do {
+                try FileManager.default.moveItem(at: f, to: dest)
+                logger.warning("Recovered interrupted recording: \(dest.lastPathComponent) — transcribe with `trnscrb transcribe`")
+            } catch {
+                logger.error("Could not recover orphaned recording \(f.lastPathComponent): \(error)")
+            }
+        }
+    }
+
+    /// Warm the transcription model (background thread) so the cold load stays
+    /// off the critical path, then retry any preserved audio left un-transcribed
+    /// by an earlier run.
+    private func warmupModels() {
         let thread = Thread { [weak self] in
             guard let self else { return }
-
-            do {
-                // Load model if not already loaded
-                let modelsDir = URL(fileURLWithPath: NSHomeDirectory())
-                    .appendingPathComponent(".config/trnscrb/models")
-                let whisperPath = modelsDir.appendingPathComponent("whisper")
-
-                if !self.transcriber.isLoaded {
-                    self.logger.info("Loading transcription model...")
-                    try self.transcriber.load(modelPath: whisperPath.path, device: "cpu")
-                }
-
-                // Transcribe
-                let result = try self.transcriber.transcribe(
-                    wavPath: path.path,
-                    sampleRate: Int(recordingSampleRate),
-                    beamSize: 5,
-                    language: nil,
-                    initialPrompt: nil
-                )
-                self.logger.info("Transcribed \(result.segments.count) segments")
-
-                // Convert ASR segments to TranscriptSegment for formatting
-                let segments: [TranscriptSegment] = result.segments.map { asr in
-                    TranscriptSegment(start: asr.start, end: asr.end, speaker: nil, text: asr.text)
-                }
-
-                // Format and save transcript
-                let transcript = Transcript.formatMeeting(
-                    segments: segments,
-                    startedAt: self.startedAt ?? Date(),
-                    meetingName: meetingName
-                )
-                let transcriptPath = self.storage.notesDir.appendingPathComponent("\(meetingName).txt")
-
-                try transcript.write(to: transcriptPath, atomically: true, encoding: .utf8)
-                self.logger.info("Saved transcript to \(transcriptPath.lastPathComponent)")
-
-                // Cleanup temp audio
-                try? FileManager.default.removeItem(at: path)
-
-                DispatchQueue.main.async {
-                    self._showNotification(
-                        title: "Trnscrb",
-                        subtitle: "Transcript saved",
-                        message: meetingName
+            self.logger.debug("warmup: thread started")
+            // ScreenCaptureKit (and friends) can throw Objective-C exceptions
+            // that Swift cannot catch; on a non-main thread the system swallows
+            // them silently and suspends the thread. Run the whole warm-up in
+            // a real @try/@catch so a thrown exception lands in the log.
+            // The catcher takes C function pointers (no captures), so `self` crosses
+// the boundary as an opaque pointer; the enclosing thread closure keeps
+// self alive for the whole synchronous call.
+            let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+            let caught = trnscrb_catch_objc(
+                { ctx in
+                    let me = Unmanaged<TrnscrbApplication>.fromOpaque(ctx!).takeUnretainedValue()
+                    me.runWarmup()
+                },
+                selfPtr,
+                { ctx, name, reason in
+                    let me = Unmanaged<TrnscrbApplication>.fromOpaque(ctx!).takeUnretainedValue()
+                    let n = name.map { String(cString: $0) } ?? "nil"
+                    let r = reason.map { String(cString: $0) } ?? "nil"
+                    me.logger.error("UNCAUGHT OBJC EXCEPTION in warmup: \(n) — \(r)")
+                    _ = recordFailure(
+                        HEALTH_TRANSCRIPTION,
+                        error: TranscriberError.unavailable(
+                            "objc exception in warmup: \(n) \(r)"
+                        ),
+                        meeting: "startup",
+                        me.storage
                     )
-                }
+                },
+                selfPtr
+            )
+            self.logger.debug("warmup: thread finished (caughtException=\(caught))")
+        }
+        thread.name = "trnscrb-warmup"
+        thread.qualityOfService = .utility
+        thread.start()
+    }
 
-            } catch {
-                self.logger.error("Transcription failed: \(error)")
-                DispatchQueue.main.async {
-                    self._showNotification(
-                        title: "Trnscrb",
-                        subtitle: "Transcription failed",
-                        message: "\(error)"
+    /// The warm-up work itself: resolve the model, load CT2, process backlog.
+    private func runWarmup() {
+            let size = Settings.get("model_size")?.string ?? "small"
+            var dir = Self.whisperModelDir()
+            self.logger.debug("warmup: model dir resolved: \(dir?.path ?? "nil")")
+            if dir == nil {
+                // Self-sufficient bootstrap: download the CT2 model from
+                // Hugging Face when neither app has populated the store.
+                self.logger.info("Whisper model not found — downloading \(size)")
+                do {
+                    dir = try ModelBootstrap.downloadWhisperModel(
+                        size: size, self.storage, token: Settings.readHFToken()
                     )
+                } catch {
+                    self.logger.error("Whisper model download failed: \(error)")
+                    _ = recordFailure(
+                        HEALTH_TRANSCRIPTION,
+                        error: TranscriberError.unavailable("whisper model download failed"),
+                        meeting: "startup",
+                        self.storage
+                    )
+                    return
                 }
             }
+            guard let dir else { return }
+            do {
+                self.logger.debug("warmup: loading CT2 model")
+                try self.transcriber.load(modelPath: dir.path, device: "cpu")
+                self.logger.debug("warmup: CT2 model loaded")
+                self.logger.info("Transcription model loaded: \(dir.lastPathComponent)")
+                _ = recordOk(HEALTH_TRANSCRIPTION, detail: dir.lastPathComponent,
+                                meeting: "startup", self.storage)
+                let cluster = Settings.get("cluster_voices")?.bool ?? false
+                self.logger.debug("warmup: processing backlog")
+                _ = processPending(
+                    backend: self.transcriber,
+                    clusterVoices: cluster,
+                    paths: self.storage
+                )
+                self.logger.debug("warmup: backlog processed")
+            } catch {
+                self.logger.error("Model warm-up failed: \(error)")
+                _ = recordFailure(HEALTH_TRANSCRIPTION, error: error,
+                                     meeting: "startup", self.storage)
+            }
+    }
 
-            // Reset to idle after transcription
-            DispatchQueue.main.async { [weak self] in
-                self?.state = .idle
-                self?.startedAt = nil
-                self?.showDuration = false
-                self?.updateState(.idle)
+    /// Resolve the CT2 Whisper model dir: the Swift-owned download first, then
+/// the shared HF hub cache (which the Python app may have populated).
+private static func whisperModelDir() -> URL? {
+        let size = Settings.get("model_size")?.string ?? "small"
+        return ModelBootstrap.resolveWhisperModelDir(size: size, StoragePaths.standard)
+    }
+
+    private static func makeDiarizer() -> DiarizerBackend {
+        let dir = ModelBootstrap.diarizationDir()
+        if ModelBootstrap.hasDiarizationModels() {
+            return ONNXDiarizer(modelDir: dir)
+        }
+        return NoopDiarizer()
+    }
+
+    // MARK: Menu
+
+    private func createMenu() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        startItem = menu.addItem(withTitle: "Start Transcribing",
+                                 action: #selector(startRecording(_:)), keyEquivalent: "")
+        startItem?.target = self
+        stopItem = menu.addItem(withTitle: "Stop Transcribing",
+                                action: #selector(stopRecording(_:)), keyEquivalent: "")
+        stopItem?.target = self
+        menu.addItem(.separator())
+
+        autoItem = menu.addItem(withTitle: "Auto-transcribe: Off",
+                                action: #selector(toggleAutoRecord(_:)), keyEquivalent: "")
+        autoItem?.target = self
+        summaryItem = menu.addItem(withTitle: "Meeting summary: Off",
+                                   action: #selector(toggleSummary(_:)), keyEquivalent: "")
+        summaryItem?.target = self
+        integrateItem = menu.addItem(withTitle: "Auto-integrate notes: Off",
+                                     action: #selector(toggleIntegrate(_:)), keyEquivalent: "")
+        integrateItem?.target = self
+
+        bookmarkItem = menu.addItem(withTitle: "Bookmark This Moment",
+                                    action: #selector(addBookmark(_:)), keyEquivalent: "")
+        bookmarkItem?.target = self
+
+        // Dictation submenu
+        let dictMenu = NSMenu()
+        dictMenu.autoenablesItems = false
+        let dictMessage = dictMenu.addItem(withTitle: "Message to Clipboard",
+                                           action: #selector(startDictationMessage(_:)), keyEquivalent: "")
+        dictMessage.target = self
+        let dictBrain = dictMenu.addItem(withTitle: "Brain Dump",
+                                         action: #selector(startDictationBrain(_:)), keyEquivalent: "")
+        dictBrain.target = self
+        dictAutostopItem = dictMenu.addItem(withTitle: "Auto-stop on silence: On ✓",
+                                            action: #selector(toggleDictAutostop(_:)), keyEquivalent: "")
+        dictAutostopItem?.target = self
+        dictMenu.addItem(.separator())
+        stopDictItem = dictMenu.addItem(withTitle: "Stop Dictation",
+                                        action: #selector(stopDictation(_:)), keyEquivalent: "")
+        stopDictItem?.target = self
+        dictMenu.addItem(.separator())
+        pttItem = dictMenu.addItem(withTitle: "PTT: off",
+                                   action: #selector(togglePTT(_:)), keyEquivalent: "")
+        pttItem?.target = self
+        let recordPTT = dictMenu.addItem(withTitle: "Record PTT Key…",
+                                         action: #selector(recordPTTKey(_:)), keyEquivalent: "")
+        recordPTT.target = self
+
+        let dictationItem = NSMenuItem()
+        dictationItem.submenu = dictMenu
+        menu.addItem(dictationItem)
+
+        voicesItem = menu.addItem(withTitle: "Label Voices…",
+                                  action: #selector(labelVoices(_:)), keyEquivalent: "")
+        voicesItem?.target = self
+        openLatestItem = menu.addItem(withTitle: "Open Latest",
+                                      action: #selector(openLatest(_:)), keyEquivalent: "")
+        openLatestItem?.target = self
+        healthItem = menu.addItem(withTitle: "Diagnostics…",
+                                  action: #selector(showHealth(_:)), keyEquivalent: "")
+        healthItem?.target = self
+
+        // Settings submenu — enrichment is not ported to the Swift build yet,
+        // so the items are visible (parity) but inert.
+        let settingsMenu = NSMenu()
+        settingsMenu.autoenablesItems = false
+        for title in ["Provider", "Endpoint…", "API Key…", "Model"] {
+            let item = settingsMenu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+        }
+        let settingsItem = NSMenuItem()
+        settingsItem.submenu = settingsMenu
+        settingsItem.title = "Settings"
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+        let openFolder = menu.addItem(withTitle: "Open Notes Folder",
+                                      action: #selector(openFolder(_:)), keyEquivalent: "")
+        openFolder.target = self
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "Quit", action: #selector(quitApp(_:)), keyEquivalent: "")
+        quit.target = self
+
+        self.menu = menu
+        statusItem.menu = menu
+    }
+
+    // MARK: Meeting recording
+
+    @objc private func startRecording(_ sender: Any?) {
+        guard state == .idle, dictationMode == nil, !primingRecorder else { return }
+        // A primed watcher recorder would otherwise be orphaned (still
+        // writing its temp WAV) the moment a new recorder takes over.
+        if watcherMode == .primed { stopWatcher(discard: true) }
+        primingRecorder = true
+        // Recorder start blocks on SCK/TCC (seconds, or indefinitely on a
+        // first-run mic prompt) — prime in the background, flip state on the
+        // main thread when ready.
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            do {
+                let rec = Recorder()
+                rec.startSystemAudio()
+                try rec.start()
+                DispatchQueue.main.async {
+                    self.primingRecorder = false
+                    guard !self.shutdownCalled else {
+                        if let wav = rec.stop() {
+                            try? FileManager.default.removeItem(at: wav)
+                        }
+                        return
+                    }
+                    // The startup watcher may have primed in the meantime —
+                    // same orphan rule as the sync path.
+                    if self.watcherMode == .primed { self.stopWatcher(discard: true) }
+                    self.meetingRecorder = rec
+                    let now = Date()
+                    self.startedAt = now
+                    self.meetingName = self.detectMeetingName(now: now)
+                    Storage.setLiveSession(path: rec.outputPath!, meetingName: self.meetingName,
+                                           startedAt: now, paths: self.storage)
+                    self.state = .recording
+                    self.updateState()
+                    self.startDurationTimer()
+                    self.logger.info("Recording started: \(self.meetingName)")
+                    self.notify("Trnscrb", "Recording started", self.meetingName)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.primingRecorder = false
+                    self.logger.error("Failed to start recording: \(error)")
+                    self.notify("Trnscrb", "Recording failed", "\(error)")
+                }
+            }
+        }
+        thread.name = "trnscrb-prime-recording"
+        thread.qualityOfService = .userInitiated
+        thread.start()
+    }
+
+    @objc private func stopRecording(_ sender: Any?) {
+        guard state == .recording, let rec = meetingRecorder else { return }
+        meetingRecorder = nil
+        let started = startedAt ?? Date()
+        let name = meetingName
+
+        // Read before clearing: clear_live_session drops the bookmarks too.
+        let bookmarks = Self.readBookmarks(storage)
+        Storage.clearLiveSession(paths: storage)
+
+        state = .transcribing
+        updateState()
+        logger.info("Recording stopped: \(name)")
+
+        let discard = stopWasAutoQuiet && Date().timeIntervalSince(started) < 30
+        stopWasAutoQuiet = false
+
+        let wasWatcher = (watcherMode == .meeting)
+        if wasWatcher { watcherMode = .off }
+
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            self.processMeeting(rec, startedAt: started, name: name,
+                                bookmarks: bookmarks, discard: discard)
+            DispatchQueue.main.async {
+                self.state = .idle
+                self.startedAt = nil
+                self.updateState()
+                if self.autoRecord { self.startWatcher() }
             }
         }
         thread.name = "trnscrb-transcribe"
         thread.qualityOfService = .utility
         thread.start()
-        transcribeThread = thread
     }
 
-    // MARK: - Dictation thread
+    /// Background transcription pipeline: transcribe → diarize → attribute →
+    /// title → save. On failure the audio is preserved for retry (the
+    /// transcript can be redone; the audio cannot be recreated).
+    private func processMeeting(_ rec: Recorder, startedAt: Date, name: String,
+                                bookmarks: [Bookmark], discard: Bool) {
+        let wavPath = rec.stop()
+        guard let wavPath else {
+            logger.error("No audio captured")
+            notify("Trnscrb", "Error", "No audio captured")
+            return
+        }
 
-    private func dictationInThread(preset: DictationPreset, startedAt: Date, audioPath: URL) {
+        if discard {
+            try? FileManager.default.removeItem(at: wavPath)
+            logger.info("Auto-quiet stop under 30s — discarded")
+            return
+        }
+
+        var meetingName = name
+        var segments: [TranscriptSegment] = []
+        var diarizationFailed = false
+
+        do {
+            transcribeLock.lock()
+            defer { transcribeLock.unlock() }
+            guard ensureTranscriberLoaded() else {
+                throw TranscriberError.unavailable("whisper model not found")
+            }
+            let result = try transcriber.transcribe(
+                wavPath: wavPath.path,
+                sampleRate: Int(recordingSampleRate),
+                beamSize: 5,
+                language: nil,
+                initialPrompt: nil
+            )
+            segments = result.segments.map {
+                TranscriptSegment(start: $0.start, end: $0.end, speaker: nil, text: $0.text)
+            }
+            _ = recordOk(HEALTH_TRANSCRIPTION, detail: "\(segments.count) segments",
+                            meeting: meetingName, storage)
+
+            // Diarization is best-effort: a transcript still saves, so the
+            // failure gets written down and the audio is kept. An
+            // unavailable diarizer (model not installed) is not a failure.
+            if diarizer.isAvailable {
+                if let diar = try? diarizer.diarize(wavPath: wavPath.path) {
+                    applyDiarization(&segments, diar)
+                    _ = recordOk(HEALTH_DIARIZATION,
+                                    detail: "\(Set(diar.map { $0.speaker }).count) speaker(s)",
+                                    meeting: meetingName, storage)
+                } else {
+                    _ = recordFailure(
+                        HEALTH_DIARIZATION,
+                        error: TranscriberError.unavailable("diarization failed"),
+                        meeting: meetingName,
+                        storage
+                    )
+                    diarizationFailed = true
+                }
+            }
+        } catch {
+            logger.error("Transcription failed for \(meetingName): \(error)")
+            _ = recordFailure(HEALTH_TRANSCRIPTION, error: error,
+                                 meeting: meetingName, storage)
+            notify("Trnscrb", "Transcription failed", "\(error)")
+            if let saved = Storage.preserveAudio(wavPath, meetingName: meetingName,
+                                                 startedAt: startedAt,
+                                                 reason: "Transcription failed", paths: storage) {
+                notify("Trnscrb", "Audio kept for retry",
+                       "Transcription failed — \(saved.lastPathComponent)")
+            }
+            return
+        }
+
+        // Attribute speakers from the energy timeline (mic = Me, system = Them).
+        if !segments.isEmpty {
+            var attributed = segments.map {
+                AttributionSegment(start: $0.start, end: $0.end, speaker: $0.speaker, text: $0.text)
+            }
+            let timeline = rec.energyTimeline
+            let timelineInfo = SpeechTimeline(
+                offsets: timeline.map { Double($0.frame) * 1024 },
+                micEnergy: timeline.map { Double($0.energy) },
+                sysEnergy: []
+            )
+            attributed = labelSegments(segments: &attributed, timeline: timelineInfo)
+            segments = attributed.map {
+                TranscriptSegment(start: $0.start, end: $0.end, speaker: $0.speaker, text: $0.text)
+            }
+        }
+
+        // Give generically-named meetings a content title.
+        if Titles.isGeneric(name: meetingName) {
+            if let title = Titles.local(segments: segments.map { MeetingSegment(text: $0.text) }) {
+                meetingName = title
+                logger.info("Derived meeting title: \(meetingName)")
+            }
+        }
+
+        let text = Transcript.formatMeeting(
+            segments: segments,
+            startedAt: startedAt,
+            meetingName: meetingName,
+            bookmarks: bookmarks
+        )
+        let outPath = Storage.transcriptPath(meetingName: meetingName, startedAt: startedAt, paths: storage)
+        Storage.saveTranscript(outPath, text, paths: storage)
+
+        if diarizationFailed {
+            // Speaker labels failed: never discard the meeting because a stage
+            // failed — the transcript can be redone from the audio.
+            Storage.preserveAudio(wavPath, meetingName: meetingName, startedAt: startedAt,
+                                  reason: "Speaker labels failed", paths: storage)
+        } else {
+            try? FileManager.default.removeItem(at: wavPath)
+        }
+
+        logger.info("Transcription complete: \(meetingName) -> \(outPath.lastPathComponent)")
+        notify("Trnscrb", "Saved: \(meetingName)", "~/meeting-notes/\(outPath.lastPathComponent)")
+    }
+
+    private func ensureTranscriberLoaded() -> Bool {
+        if transcriber.isLoaded { return true }
+        guard let dir = Self.whisperModelDir() else { return false }
+        do {
+            try transcriber.load(modelPath: dir.path, device: "cpu")
+            return true
+        } catch {
+            logger.error("Model load failed: \(error)")
+            return false
+        }
+    }
+
+    private func applyDiarization(_ segments: inout [TranscriptSegment], _ diar: [DiarizationSegment]) {
+        guard !diar.isEmpty else { return }
+        for i in segments.indices {
+            let mid = (segments[i].start + segments[i].end) / 2
+            if let best = diar.first(where: { mid >= $0.start && mid < $0.end }) {
+                segments[i].speaker = "Speaker \(best.speaker + 1)"
+            }
+        }
+    }
+
+    private static func readBookmarks(_ paths: StoragePaths) -> [Bookmark] {
+        Storage.readBookmarks(paths: paths).compactMap { v in
+            guard let o = v.object else { return nil }
+            let at = o["at"]?.number ?? 0
+            return Bookmark(at: at, label: o["label"]?.string ?? "")
+        }
+    }
+
+    @objc private func addBookmark(_ sender: Any?) {
+        guard state == .recording else {
+            notify("Trnscrb", "Bookmark", "No recording in progress")
+            return
+        }
+        let offset = startedAt.map { Date().timeIntervalSince($0) } ?? 0
+        _ = Storage.addBookmark(label: "", paths: storage)
+        logger.info("Bookmark added at \(Int(offset))s")
+        notify("Trnscrb", "Bookmark", "Bookmark added to current recording")
+    }
+
+    @objc private func openLatest(_ sender: Any?) {
+        let infos = Storage.listTranscripts(storage)
+        guard let latest = infos.max(by: { $0.modified < $1.modified }) else {
+            logger.info("No transcripts to open")
+            return
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: latest.path))
+    }
+
+    @objc private func openFolder(_ sender: Any?) {
+        NSWorkspace.shared.open(storage.notesDir)
+    }
+
+    @objc private func quitApp(_ sender: Any?) {
+        NSApplication.shared.terminate(nil)
+    }
+
+    // MARK: Meeting name detection
+
+    /// Best-effort: identify which meeting app is active when recording
+    /// starts — native session processes first, then the calendar, then the
+    /// time-stamped fallback (parity with Python detect_meeting).
+    private func detectMeetingName(now: Date) -> String {
+        if let out = Self.psComm() {
+            if out.contains("CptHost") { return "Zoom" }
+            if out.contains("Tuple") { return "Tuple" }
+        }
+        if let title = calendarEventTitle() { return title }
+        let f = DateFormatter()
+        f.dateFormat = "HHmm"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return "meeting-" + f.string(from: now)
+    }
+
+    private static func psComm() -> String? {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/ps")
+        task.arguments = ["-ax", "-o", "comm="]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = Pipe()
+        do {
+            try task.run()
+            task.waitUntilExit()
+            return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Calendar event title (now−5 min … now+30 min), cached for 60 s so a
+    /// slow first-time permission prompt never blocks the menu.
+    private func calendarEventTitle() -> String? {
+        if let cached = calendarCache, Date().timeIntervalSince(cached.at) < 60 {
+            return cached.title
+        }
+        let store = EKEventStore()
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+            store.requestFullAccessToEvents { _, _ in }
+            return nil
+        }
+        let now = Date()
+        let predicate = store.predicateForEvents(
+            withStart: now.addingTimeInterval(-300),
+            end: now.addingTimeInterval(1800),
+            calendars: nil
+        )
+        let events = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
+        let title: String? = events
+            .first(where: { $0.startDate <= now && $0.endDate >= now })?.title
+            ?? events.first(where: { $0.startDate >= now })?.title
+        calendarCache = (title, Date())
+        return title
+    }
+
+    // MARK: Dictation
+
+    @objc private func startDictationMessage(_ sender: Any?) {
+        _ = startDictation(preset: .message)
+    }
+
+    @objc private func startDictationBrain(_ sender: Any?) {
+        _ = startDictation(preset: .brainDump)
+    }
+
+    /// Start a dictation capture. False when a meeting or another dictation
+    /// is already recording (mirrors the Python app's shared-recorder guard).
+    @discardableResult
+    private func startDictation(preset: DictationPreset, ptt: Bool = false) -> Bool {
+        guard state == .idle, dictationMode == nil, !primingRecorder else { return false }
+        if watcherMode == .primed { stopWatcher(discard: true) }
+        primingRecorder = true
+        // Same background priming as meetings: recorder start blocks on
+        // SCK/TCC and must not freeze the menu.
         let thread = Thread { [weak self] in
             guard let self else { return }
+            do {
+                let rec = Recorder()
+                rec.startSystemAudio()
+                try rec.start()
+                DispatchQueue.main.async {
+                    self.primingRecorder = false
+                    guard !self.shutdownCalled else {
+                        if let wav = rec.stop() {
+                            try? FileManager.default.removeItem(at: wav)
+                        }
+                        return
+                    }
+                    self.dictationRecorder = rec
+                    self.dictationMode = preset
+                    self.dictationSaveNote = !ptt  // PTT dictation pastes, never saves a note
+                    self.dictationStartedAt = Date()
+                    self.dictationWatchdogStop.reset()
+                    self.startDictationWatchdog(ptt: ptt)
+                    self.updateState()
+                    self.logger.info("Dictation started: \(preset.label) (ptt=\(ptt))")
+                    self.notify("Trnscrb", "Dictation — \(preset.label)",
+                                ptt ? "Release the key to finish" : "Speak now — auto-stops on silence")
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.primingRecorder = false
+                    self.logger.error("Failed to start dictation: \(error)")
+                    self.notify("Trnscrb", "Dictation failed", "\(error)")
+                }
+            }
+        }
+        thread.name = "trnscrb-prime-dictation"
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        return true
+    }
 
+    @objc private func stopDictation(_ sender: Any?) {
+        guard let rec = dictationRecorder else { return }
+        guard let path = rec.stop() else {
+            dictationRecorder = nil
+            dictationMode = nil
+            updateState()
+            return
+        }
+        let preset = dictationMode ?? .message
+        let saveNote = dictationSaveNote
+        let started = dictationStartedAt ?? Date()
+        stopDictationSession()
+        logger.info("Dictation stopped: \(preset.label)")
+        finishDictation(preset: preset, startedAt: started, saveNote: saveNote, audioPath: path)
+    }
+
+    private func stopDictationSession() {
+        dictationWatchdogStop.set()
+        dictationRecorder = nil
+        dictationMode = nil
+        dictationStartedAt = nil
+        updateState()
+    }
+
+    /// Background auto-stop: end the dictation when the speaker stops talking.
+    /// A PTT session has no silence cutoff — the user ends it by releasing the
+    /// key — so only the max-duration and stale-mic safety nets run.
+    private func startDictationWatchdog(ptt: Bool) {
+        guard dictationRecorder != nil else { return }
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            let autoStop = Settings.get("dictation_auto_stop")?.bool ?? true
+            let silenceSecs = ptt ? Double.greatestFiniteMagnitude
+                : (Settings.get("dictation_auto_stop_silence_secs")?.number ?? 1.5)
+            let minSecs = 3.0
+            let maxSecs = 180.0
+            let staleSecs = 5.0
+            let interval = 0.5
+            let start = Date()
+            var silentSince: Date?
+            var staleSince: Date?
+            var lastBlockCount = 0
+
+            while !self.dictationWatchdogStop.isSet {
+                Thread.sleep(forTimeInterval: interval)
+                guard let rec = self.dictationRecorder else { break }
+                let timeline = rec.energyTimeline
+                guard !timeline.isEmpty else { continue }
+
+                // Mic stopped delivering audio (device swap, wedged driver).
+                if timeline.count > lastBlockCount {
+                    lastBlockCount = timeline.count
+                    staleSince = nil
+                } else if lastBlockCount > 0 {
+                    staleSince = staleSince ?? Date()
+                    if let s = staleSince, Date().timeIntervalSince(s) >= staleSecs {
+                        self.logger.warning("Dictation auto-stopped: mic stopped delivering audio")
+                        self.dictationWatchdogStop.set()
+                        DispatchQueue.main.async { self.stopDictation(nil) }
+                        return
+                    }
+                    continue
+                }
+
+                let elapsed = Date().timeIntervalSince(start)
+                if elapsed >= maxSecs {
+                    self.logger.info("Dictation auto-stopped after \(Int(elapsed))s (max duration)")
+                    self.dictationWatchdogStop.set()
+                    DispatchQueue.main.async { self.stopDictation(nil) }
+                    return
+                }
+                guard autoStop, elapsed >= minSecs else { continue }
+
+                // ~1 s of 1024-frame blocks at 16 kHz.
+                let recent = Array(timeline.suffix(15)).map { Double($0.energy) }
+                guard recent.count >= 8 else { continue }
+                let recentMs = recent.reduce(0, +) / Double(recent.count)
+                let peakMs = timeline.map { Double($0.energy) }.max() ?? 0
+                let silent = recentMs < 2e-5 || (peakMs > 1e-4 && recentMs < 0.1 * peakMs)
+                if silent {
+                    silentSince = silentSince ?? Date()
+                    if let s = silentSince, Date().timeIntervalSince(s) >= silenceSecs {
+                        self.logger.info("Dictation auto-stopped after \(Int(Date().timeIntervalSince(s)))s of silence")
+                        self.dictationWatchdogStop.set()
+                        DispatchQueue.main.async { self.stopDictation(nil) }
+                        return
+                    }
+                } else {
+                    silentSince = nil
+                }
+            }
+        }
+        thread.name = "trnscrb-dictation-watchdog"
+        thread.qualityOfService = .utility
+        thread.start()
+    }
+
+    private func finishDictation(preset: DictationPreset, startedAt: Date, saveNote: Bool, audioPath: URL) {
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            self.transcribeLock.lock()
+            _ = self.ensureTranscriberLoaded()
             let result = Dictation.finish(
                 preset: preset,
                 startedAt: startedAt,
                 audioPath: audioPath,
                 transcriber: self.transcriber,
                 storage: self.storage,
-                saveNote: preset == .brainDump
+                saveNote: saveNote
             )
+            self.transcribeLock.unlock()
 
             if !result.plain.isEmpty {
+                self.logger.info("Dictation (\(preset.label)): \(result.plain.prefix(80))")
                 if preset == .message {
-                    self._showNotification(
-                        title: "Trnscrb",
-                        subtitle: "Dictation — Message",
-                        message: result.plain.prefix(100) + (result.plain.count > 100 ? "…" : "")
-                    )
+                    let preview = result.plain.prefix(100)
+                    let detail = result.pasted ? " pasted" : ""
+                    DispatchQueue.main.async {
+                        self.notify("Trnscrb", "Dictation — Message",
+                                    "\(preview)\(result.plain.count > 100 ? "…" : "")\(detail)")
+                    }
                 } else {
-                    self._showNotification(
-                        title: "Trnscrb",
-                        subtitle: "Dictation — Brain Dump",
-                        message: result.path ?? "Saved"
-                    )
+                    let path = result.path ?? "saved"
+                    DispatchQueue.main.async {
+                        self.notify("Trnscrb", "Dictation — Brain dump", path)
+                    }
                 }
-                self.logger.info("Dictation: \(result.plain.prefix(80))")
             } else {
-                self.logger.error("Dictation produced no text")
+                self.logger.error("Dictation produced no text (audio preserved for retry)")
             }
         }
         thread.name = "trnscrb-dictation"
@@ -554,64 +1032,386 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         thread.start()
     }
 
-    // MARK: - Timer
+    @objc private func toggleDictAutostop(_ sender: Any?) {
+        let on = !(Settings.get("dictation_auto_stop")?.bool ?? true)
+        Settings.put("dictation_auto_stop", .bool(on))
+        dictAutostopItem?.title = on ? "Auto-stop on silence: On ✓" : "Auto-stop on silence: Off"
+        logger.info("Dictation auto-stop: \(on ? "on" : "off")")
+    }
+
+    // MARK: PTT
+
+    private func startPTTTimer() {
+        pttTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.checkPTT()
+        }
+        checkPTT()
+    }
+
+    /// (Re)arm the listen-only tap every 5 s so a changed setting — or a
+    /// freshly granted Input Monitoring permission — applies without a
+    /// restart (parity with Python _ptt_check).
+    private func checkPTT() {
+        if pttUserDisabled {
+            pttMonitor?.stop()
+            pttMonitor = nil
+            pttItem?.title = "PTT: off"
+            return
+        }
+        guard let spec = Settings.get("dictation_ptt_key")?.string, !spec.isEmpty,
+              let key = parsePTTKey(spec) else {
+            pttItem?.title = "PTT: no key set"
+            return
+        }
+        guard pttMonitor == nil else {
+            pttItem?.title = "PTT: on (\(pttMonitor!.key.display))"
+            return
+        }
+        let monitor = PTTMonitor(key: key, onStart: { [weak self] in
+            guard let self else { return false }
+            return self.startDictation(preset: .message, ptt: true)
+        }, onStop: { [weak self] in
+            guard let self, let rec = self.dictationRecorder, let path = rec.stop() else { return }
+            let preset = self.dictationMode ?? .message
+            let saveNote = self.dictationSaveNote
+            let started = self.dictationStartedAt ?? Date()
+            self.stopDictationSession()
+            self.logger.info("PTT released — transcribing")
+            self.finishDictation(preset: preset, startedAt: started, saveNote: saveNote, audioPath: path)
+        })
+        if monitor.start() {
+            pttMonitor = monitor
+            pttNoPermissionNotified = false
+            pttItem?.title = "PTT: on (\(key.display))"
+            logger.info("PTT enabled: \(spec)")
+        } else {
+            pttItem?.title = "PTT: no permission"
+            if !pttNoPermissionNotified {
+                pttNoPermissionNotified = true
+                notify("Trnscrb", "PTT needs Input Monitoring",
+                       "Grant access in System Settings → Privacy & Security → Input Monitoring")
+            }
+        }
+    }
+
+    @objc private func togglePTT(_ sender: Any?) {
+        pttUserDisabled.toggle()
+        if pttUserDisabled {
+            pttMonitor?.stop()
+            pttMonitor = nil
+            pttItem?.title = "PTT: off"
+            logger.info("PTT disabled")
+        } else {
+            checkPTT()
+        }
+    }
+
+    @objc private func recordPTTKey(_ sender: Any?) {
+        guard pttCapture == nil else { return }
+        let capture = PTTCapture { [weak self] code, mods in
+            guard let self else { return }
+            self.pttCapture = nil
+            let name = pttKeyName(code) ?? "keycode-\(code)"
+            let spec = canonicalSpec(keyName: name, flags: mods & FLAG_PTT_MODS)
+            Settings.put("dictation_ptt_key", .string(spec))
+            self.logger.info("PTT key recorded: \(spec)")
+            self.notify("Trnscrb", "PTT key recorded", spec)
+            self.checkPTT()
+        }
+        pttCapture = capture
+        if capture.start() {
+            notify("Trnscrb", "Record PTT key", "Press a key combo now (e.g. ctrl+alt+f8)")
+            logger.info("PTT key capture started")
+        } else {
+            pttCapture = nil
+            logger.error("PTT key capture failed (missing Input Monitoring grant?)")
+            notify("Trnscrb", "PTT capture failed",
+                   "Grant Input Monitoring in System Settings → Privacy & Security")
+        }
+    }
+
+    // MARK: Auto-transcribe watcher
+
+    /// Simplified MicWatcher: a primed recorder listens at all times; sustained
+    /// mic activity promotes it into a real meeting recording, and quiet
+    /// (quiet_stop_minutes) auto-stops it. A deliberate meeting stop re-arms
+    /// the primed recorder so auto-record keeps working.
+    /// Priming (system audio + mic start) blocks on SCK/TCC for seconds, so it
+    /// runs on a background thread; the state flip happens back on the main
+    /// thread. `primingRecorder` blocks re-entrant starts while priming is in
+    /// flight (main-thread-only access, like every other state property).
+    private var primingRecorder = false
+    private var shutdownCalled = false
+
+    private func startWatcher() {
+        guard watcherMode == .off, state == .idle, dictationMode == nil else { return }
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            do {
+                let rec = Recorder()
+                rec.startSystemAudio()
+                try rec.start()
+                DispatchQueue.main.async {
+                    // A meeting or dictation may have started while priming —
+                    // discard the primed recorder rather than steal the
+                    // session (recorder deinit does not stop the engine).
+                    guard self.watcherMode == .off, self.state == .idle,
+                          self.dictationMode == nil, !self.shutdownCalled else {
+                        if let wav = rec.stop() {
+                            try? FileManager.default.removeItem(at: wav)
+                        }
+                        return
+                    }
+                    self.meetingRecorder = rec
+                    self.watcherMode = .primed
+                    self.watcherWarmingSince = nil
+                    self.watcherLastSpeech = nil
+                    self.watcherPrimedSince = Date()
+                    self.startWatcherTimer()
+                    self.logger.info("Watcher primed (auto-transcribe on)")
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.logger.error("Watcher failed to start: \(error)")
+                }
+            }
+        }
+        thread.name = "trnscrb-watcher"
+        thread.qualityOfService = .utility
+        thread.start()
+    }
+
+    private func stopWatcher(discard: Bool) {
+        if watcherMode == .primed, let rec = meetingRecorder {
+            if let wav = rec.stop(), discard {
+                try? FileManager.default.removeItem(at: wav)
+            }
+            meetingRecorder = nil
+        }
+        watcherMode = .off
+        watcherWarmingSince = nil
+        watcherLastSpeech = nil
+        watcherTimer?.invalidate()
+        watcherTimer = nil
+    }
+
+    private func startWatcherTimer() {
+        watcherTimer?.invalidate()
+        watcherTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.watcherTick()
+        }
+    }
+
+    private func watcherTick() {
+        guard let rec = meetingRecorder else { return }
+
+        if watcherMode == .meeting {
+            // Quiet-stop: nobody speaking for quiet_stop_minutes ends the
+            // meeting (parity with Python QUIET_STOP_SECS = 900).
+            guard let last = watcherLastSpeech else { return }
+            let quietSecs = (Settings.get("quiet_stop_minutes")?.number ?? 15.0) * 60
+            if Date().timeIntervalSince(last) >= quietSecs {
+                logger.info("Watcher: room quiet for \(Int(quietSecs))s — auto-stopping")
+                stopWasAutoQuiet = true
+                stopRecording(nil)
+            }
+            return
+        }
+
+        guard watcherMode == .primed else { return }
+
+        // Re-prime after 10 quiet minutes so the temp WAV does not grow
+        // unbounded while no meeting is happening.
+        if let since = watcherPrimedSince, Date().timeIntervalSince(since) > 600 {
+            stopWatcher(discard: true)
+            startWatcher()
+            return
+        }
+
+        let speech = Self.recentSpeechLevel(rec)
+        if speech {
+            watcherLastSpeech = Date()
+            if watcherWarmingSince == nil {
+                watcherWarmingSince = Date()
+            } else if let warming = watcherWarmingSince, Date().timeIntervalSince(warming) >= 5 {
+                promoteWatcher()
+            }
+        } else {
+            watcherWarmingSince = nil
+        }
+    }
+
+    private func promoteWatcher() {
+        guard let rec = meetingRecorder, let warming = watcherWarmingSince else { return }
+        let name = detectMeetingName(now: warming)
+        meetingName = name
+        startedAt = warming
+        watcherLastSpeech = Date()
+        watcherMode = .meeting
+        Storage.setLiveSession(path: rec.outputPath!, meetingName: name,
+                               startedAt: warming, paths: storage)
+        state = .recording
+        updateState()
+        startDurationTimer()
+        logger.info("Watcher: meeting detected — recording: \(name)")
+        notify("Trnscrb", "Recording started", name)
+    }
+
+    /// True when the last second carried speech (mean-square energy above
+    /// ~-40 dBFS, matching the dictation watchdog's speech-peak floor).
+    private static func recentSpeechLevel(_ rec: Recorder) -> Bool {
+        let timeline = Array(rec.energyTimeline.suffix(15))
+        guard timeline.count >= 8 else { return false }
+        let mean = timeline.map { Double($0.energy) }.reduce(0, +) / Double(timeline.count)
+        return mean > 1e-4
+    }
+
+    @objc private func toggleAutoRecord(_ sender: Any?) {
+        autoRecord.toggle()
+        Settings.put("auto_record", .bool(autoRecord))
+        autoItem?.title = autoRecord ? "Auto-transcribe: On ✓" : "Auto-transcribe: Off"
+        logger.info("Auto-transcribe: \(autoRecord ? "on" : "off")")
+        if autoRecord {
+            startWatcher()
+        } else {
+            stopWatcher(discard: true)
+        }
+    }
+
+    @objc private func toggleSummary(_ sender: Any?) {
+        let on = !(Settings.get("auto_enrich")?.bool ?? true)
+        Settings.put("auto_enrich", .bool(on))
+        summaryItem?.title = on ? "Meeting summary: On ✓" : "Meeting summary: Off"
+        logger.info("Meeting summary: \(on ? "on" : "off") — enrichment not yet available in the Swift build")
+    }
+
+    @objc private func toggleIntegrate(_ sender: Any?) {
+        let on = !(Settings.get("auto_integrate")?.bool ?? false)
+        Settings.put("auto_integrate", .bool(on))
+        integrateItem?.title = on ? "Auto-integrate notes: On ✓" : "Auto-integrate notes: Off"
+        logger.info("Auto-integrate: \(on ? "on" : "off") — not yet available in the Swift build")
+    }
+
+    // MARK: Label voices
+
+    @objc private func labelVoices(_ sender: Any?) {
+        let rows = Voiceprints.summary()
+        let alert = NSAlert()
+        alert.messageText = "Label voices"
+        if rows.isEmpty {
+            alert.informativeText = "No voices learned yet. Record a few meetings (with voice learning on) and they will appear here."
+        } else {
+            alert.informativeText = rows.compactMap { r -> String? in
+                guard let id = r["id"] as? String else { return nil }
+                let name = (r["name"] as? String) ?? ""
+                let secs = (r["speech_secs"] as? Double) ?? 0
+                return "\(id): \(name.isEmpty ? "(unnamed)" : name) — \(Int(secs))s of speech"
+            }.joined(separator: "\n")
+            if let top = rows.max(by: { (($0["speech_secs"] as? Double) ?? 0) < (($1["speech_secs"] as? Double) ?? 0) }),
+               let id = top["id"] as? String {
+                alert.addButton(withTitle: "Make \(id) “Me”")
+            }
+        }
+        alert.addButton(withTitle: "OK")
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            if let top = rows.max(by: { (($0["speech_secs"] as? Double) ?? 0) < (($1["speech_secs"] as? Double) ?? 0) }),
+               let id = top["id"] as? String {
+                _ = Voiceprints.nameVoice(id, Voiceprints.selfName)
+                notify("Trnscrb", "Voice labeled", "\(id) is now “Me”")
+            }
+        }
+    }
+
+    // MARK: Diagnostics
+
+    @objc private func showHealth(_ sender: Any?) {
+        let unhealthy = unhealthy(storage)
+        var lines: [String]
+        if unhealthy.isEmpty {
+            lines = ["All components healthy."]
+        } else {
+            lines = unhealthy.map { describe($0.name, self.storage) }
+        }
+        lines.append(appleStatus())
+        let alert = NSAlert()
+        alert.messageText = "Diagnostics"
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    // MARK: UI state
 
     private func startDurationTimer() {
         durationTimer?.invalidate()
         durationTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-            guard let self, let startedAt, self.showDuration else { return }
+            guard let self, let startedAt, self.state == .recording else { return }
             let elapsed = Date().timeIntervalSince(startedAt)
-            let minutes = Int(elapsed) / 60
-            let seconds = Int(elapsed) % 60
-            let timeStr = String(format: "%02d:%02d", minutes, seconds)
-            self.statusItem.button?.title = "🔴 \(timeStr)"
+            let timeStr = String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60)
+            self.statusItem.button?.title = " 🔴 \(timeStr)"
         }
     }
 
-    // MARK: - UI state
-
-    private func updateState(_ newState: State) {
-        state = newState
+    private func updateState() {
+        let dictating = dictationMode != nil
 
         switch state {
         case .idle:
             statusItem.button?.image = NSImage(systemSymbolName: "mic", accessibilityDescription: "Trnscrb")
-            startItem?.title = "Start Transcribing"
-            startItem?.isEnabled = true
-            stopItem?.title = "Stop Transcribing"
+            statusItem.button?.title = ""
+            startItem?.isEnabled = !dictating
             stopItem?.isEnabled = false
-            showDuration = false
-            durationTimer?.invalidate()
-        case .watching:
+            bookmarkItem?.isEnabled = false
+        case .recording:
             statusItem.button?.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Trnscrb")
             startItem?.isEnabled = false
             stopItem?.isEnabled = true
-        case .recording:
-            startItem?.isEnabled = false
-            stopItem?.isEnabled = true
+            bookmarkItem?.isEnabled = true
         case .transcribing:
+            statusItem.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Trnscrb")
+            statusItem.button?.title = ""
+            durationTimer?.invalidate()
+            durationTimer = nil
             startItem?.isEnabled = false
-            stopItem?.title = "Transcribing…"
             stopItem?.isEnabled = false
+            bookmarkItem?.isEnabled = false
         }
-
-        bookmarkItem?.isEnabled = state == .recording
+        stopDictItem?.isEnabled = dictating
+        durationTimer?.invalidate()
+        if state == .recording { startDurationTimer() }
     }
 
-    // MARK: - Cleanup
+    // MARK: Notifications
 
-    deinit {
-        pttMonitor?.stop()
+    private func notify(_ title: String, _ subtitle: String, _ message: String) {
+        logger.info("notify: \(subtitle) — \(message)")
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.subtitle = subtitle
+        content.body = message
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { _ in }
     }
+}
 
-    // MARK: - Notifications
+/// Thread-safe set-once flag for the dictation watchdog.
+private final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
 
-    private func _showNotification(title: String, subtitle: String, message: String) {
-        let notification = NSUserNotification()
-        notification.title = title
-        notification.subtitle = subtitle
-        notification.informativeText = message
-        NSUserNotificationCenter.default.deliver(notification)
+    func set() {
+        lock.lock(); defer { lock.unlock() }
+        value = true
+    }
+    func reset() {
+        lock.lock(); defer { lock.unlock() }
+        value = false
+    }
+    var isSet: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return value
     }
 }
 #else

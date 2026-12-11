@@ -70,6 +70,8 @@ echo ""
 # Find the compiled binary
 BINARY=""
 for candidate in \
+    "${SCRIPT_DIR}/.build/release/trnscrb" \
+    "${SCRIPT_DIR}/.build/debug/trnscrb" \
     "${BUILD_DIR}/.build/release/trnscrb" \
     "${BUILD_DIR}/.build/debug/trnscrb" \
     ".build/release/trnscrb" \
@@ -86,6 +88,8 @@ if [[ -z "${BINARY}" ]]; then
     echo "Error: compiled binary not found."
     echo "Searched paths:"
     for candidate in \
+        "${SCRIPT_DIR}/.build/release/trnscrb" \
+        "${SCRIPT_DIR}/.build/debug/trnscrb" \
         "${BUILD_DIR}/.build/release/trnscrb" \
         "${BUILD_DIR}/.build/debug/trnscrb" \
         ".build/release/trnscrb" \
@@ -241,7 +245,7 @@ echo "=== Done ==="
 echo "Run: open \"${APP_PATH}\""
 echo ""
 echo "Notes:"
-echo "  - CT2 model: ~/.config/trnscrb/models/whisper/"
+echo "  - CT2 model: ~/.config/trnscrb/models/whisper-<size>/ (auto-downloaded)"
 echo "  - Notes dir: ~/meeting-notes"
 echo "  - Requires: macOS 14+, microphone access, input monitoring,"
 echo "    screen recording (for system audio capture)"

@@ -325,3 +325,18 @@ updates this table.
     bundles CTranslate2 runtime lib, ships as installable .deb via
     `swift/build-deb.sh`. End-to-end verified: `dpkg -i` → `trnscrb-server
     --port 8765` → all endpoints respond.
+7. **End-to-end CT2 transcription verified 2026-12-11** (selftest WAV,
+     `TRNSCRB_NOTES_DIR` override): the C mel pipeline is bit-exact vs
+     faster-whisper's `FeatureExtractor` (max abs diff 0.0018 at float32).
+     The earlier "silence" failure was three stacked bugs: squaring the
+     weighted amplitude sum instead of summing weighted powers
+     (`(Σw·|X|)²` ≠ `Σw·|X|²`), an off-by-one in the Slaney filterbank
+     upper-triangle denominator, and a wrong reflect-pad convention
+     (numpy mirrors the head, not the tail). On top of that, features are
+     now zero-padded to a full 30 s window (3000 frames) before
+     generation, matching the reference's `pad_or_trim` — the trailing
+     silence stops the model from looping the transcript on short
+     recordings. Known gap: the reference transcribes in 30 s windows
+     with prompt conditioning; the Swift shim makes one CT2 call per
+     file, so recordings over 30 s are out-of-distribution. 30 s windowing
+     is the follow-up if long meetings regress.

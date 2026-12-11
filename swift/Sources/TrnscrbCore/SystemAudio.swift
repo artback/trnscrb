@@ -64,35 +64,9 @@ public final class SystemAudioCapture: @unchecked Sendable {
             )
         }
 
-        // SDK 27.0 SCK entry points are async; bridge the sync API with a bounded wait.
-        let sema = DispatchSemaphore(value: 0)
-        var startError: Error?
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                try await self._startCapture()
-            } catch {
-                startError = error
-            }
-            sema.signal()
-        }
-
-        let timeout = sema.wait(timeout: .now() + .seconds(10))
-        guard timeout == .success else {
-            throw SystemAudioError.captureFailure("ScreenCaptureKit capture start timed out")
-        }
-        if let error = startError {
-            throw SystemAudioError.captureFailure("Capture failed: \(error)")
-        }
-    }
-
-    private func _startCapture() async throws {
-        let content = try await SCShareableContent.excludingDesktopWindows(
-            false, onScreenWindowsOnly: false
-        )
-        guard let display = content.displays.first else {
-            throw SystemAudioError.captureFailure("No display available for system audio capture")
-        }
+        // Get primary display.
+        let display = try fetchPrimaryDisplay()
+        let contentFilter = SCContentFilter(display: display, excludingWindows: [])
 
         // Configure stream.
         let cfg = SCStreamConfiguration()
@@ -106,21 +80,75 @@ public final class SystemAudioCapture: @unchecked Sendable {
         cfg.minimumFrameInterval = CMTimeMake(value: 1, timescale: 1)
         cfg.showsCursor = false
 
-        let contentFilter = SCContentFilter(display: display, excludingWindows: [])
         _delegate = SCKStreamDelegate(handler: _onStreamStopped)
         _stream = SCStream(filter: contentFilter, configuration: cfg, delegate: _delegate!)
-        guard let stream = _stream else {
-            throw SystemAudioError.captureFailure("Could not create stream")
-        }
 
         let audioOutput = SCKAudioOutput(handler: _handleSampleBuffer)
         _output = audioOutput
+
         let dispatchQueue = DispatchQueue(label: "trnscrb.system-audio")
         _queue = dispatchQueue
 
-        try stream.addStreamOutput(audioOutput, type: .audio, sampleHandlerQueue: dispatchQueue)
-        try await stream.startCapture()
-        _started = true
+        guard let stream = _stream else {
+            throw SystemAudioError.captureFailure("Could not create stream")
+        }
+        // addStreamOutput is async on the modern SCK API; start() is
+        // synchronous, so bridge with a semaphore like fetchPrimaryDisplay.
+        let attachSema = DispatchSemaphore(value: 0)
+        var attachResult: Result<Void, Error>!
+        Task {
+            do {
+                try await stream.addStreamOutput(
+                    audioOutput,
+                    type: .audio,
+                    sampleHandlerQueue: dispatchQueue
+                )
+                attachResult = .success(())
+            } catch {
+                attachResult = .failure(error)
+            }
+            attachSema.signal()
+        }
+        guard attachSema.wait(timeout: .now() + 10) == .success else {
+            discardStreamState()
+            throw SystemAudioError.captureFailure("Attaching audio output timed out")
+        }
+        do {
+            try attachResult.get()
+        } catch {
+            discardStreamState()
+            throw SystemAudioError.captureFailure("Could not attach audio output: \(error)")
+        }
+
+        // Start capture.
+        let sema = DispatchSemaphore(value: 0)
+        var captureError: Error?
+        stream.startCapture { error in
+            captureError = error
+            sema.signal()
+        }
+
+        let timeout = sema.wait(timeout: .now() + 10)
+        if timeout == .success {
+            if let error = captureError {
+                discardStreamState()
+                throw SystemAudioError.captureFailure("Capture failed: \(error)")
+            }
+            _started = true
+        } else {
+            discardStreamState()
+            throw SystemAudioError.captureFailure("ScreenCaptureKit capture start timed out")
+        }
+    }
+
+    /// Drop SCK references after a failed start. A half-configured stream
+    /// left alive keeps SCK's internal machinery running, and its teardown
+    /// can throw ObjC exceptions on SCK-owned threads.
+    private func discardStreamState() {
+        _output = nil
+        _delegate = nil
+        _queue = nil
+        _stream = nil
     }
 
     /// Stop capture.
@@ -129,11 +157,8 @@ public final class SystemAudioCapture: @unchecked Sendable {
 
         _started = false
         let sema = DispatchSemaphore(value: 0)
-        Task {
-            try? await stream.stopCapture()
-            sema.signal()
-        }
-        _ = sema.wait(timeout: .now() + .seconds(5))
+        stream.stopCapture { _ in sema.signal() }
+        _ = sema.wait(timeout: .now() + 5)
         _output = nil
         _delegate = nil
         _queue = nil
@@ -155,20 +180,18 @@ public final class SystemAudioCapture: @unchecked Sendable {
     private func _handleSampleBuffer(sampleBuffer: CMSampleBuffer) {
         guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
 
-        var length = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        let status = CMBlockBufferGetDataPointer(
-            blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let pointer = dataPointer, length >= 4 else { return }
+        let length = CMBlockBufferGetDataLength(blockBuffer)
+        guard length >= 4 else { return }
 
-        // Read float32 samples.
-        let samples = UnsafeBufferPointer<Float32>(
-            start: UnsafeRawPointer(pointer).assumingMemoryBound(to: Float32.self),
-            count: length / MemoryLayout<Float32>.stride
-        )
-        var audioData = Array(samples)
+        // SCK delivers 32-bit float. Copy out of the block buffer into a
+        // local float array (CMBlockBufferCopyDataBytes needs a destination
+        // the caller owns; there is no zero-copy access API).
+        let sampleCount = Int(length) / MemoryLayout<Float32>.stride
+        var audioData = [Float32](repeating: 0, count: sampleCount)
+        let status = audioData.withUnsafeMutableBufferPointer { buf in
+            CMBlockBufferCopyDataBytes(blockBuffer, atOffset: 0, dataLength: Int(length), destination: buf.baseAddress!)
+        }
+        guard status == 0 else { return }
 
         // Read format and mix channels.
         do {
@@ -188,8 +211,10 @@ public final class SystemAudioCapture: @unchecked Sendable {
     }
 
     private func bufferFormat(_ sampleBuffer: CMSampleBuffer) throws -> (sampleRate: Int, channels: Int, interleaved: Bool) {
-        guard let desc = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc) else {
+        guard let desc = CMSampleBufferGetFormatDescription(sampleBuffer) else {
+            return (16_000, 1, true)
+        }
+        guard let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc) else {
             return (16_000, 1, true)
         }
         let rate = Int(asbd.pointee.mSampleRate)
@@ -242,9 +267,39 @@ public final class SystemAudioCapture: @unchecked Sendable {
 
         return output
     }
+
+    private func fetchPrimaryDisplay() throws -> SCDisplay {
+        // SCShareableContent.current is the (only) modern API on the macOS
+        // 27 SDK; the completion-handler variants were removed there. It is
+        // async, so bridge it with a semaphore — the capture start already
+        // blocks the caller.
+        let sema = DispatchSemaphore(value: 0)
+        var result: Result<SCDisplay, Error>!
+
+        Task {
+            do {
+                let content = try await SCShareableContent.current
+                guard let primary = content.displays.first else {
+                    throw SystemAudioError.captureFailure(
+                        "No display available for system audio capture"
+                    )
+                }
+                result = .success(primary)
+            } catch {
+                result = .failure(error)
+            }
+            sema.signal()
+        }
+
+        let timeout = sema.wait(timeout: .now() + 10)
+        guard timeout == .success else {
+            throw SystemAudioError.captureFailure("Querying shareable content timed out")
+        }
+        return try result.get()
+    }
 }
 
-    // MARK: - SCK protocol conformances
+// MARK: - SCK protocol conformances
 
 /// SCStreamOutput conformer that forwards audio sample buffers.
 private final class SCKAudioOutput: NSObject, SCStreamOutput {
@@ -255,8 +310,8 @@ private final class SCKAudioOutput: NSObject, SCStreamOutput {
         super.init()
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
-        guard outputType == .audio else { return }
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .audio else { return }
         handler(sampleBuffer)
     }
 }

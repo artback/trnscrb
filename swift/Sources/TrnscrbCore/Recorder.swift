@@ -103,12 +103,11 @@ public final class Recorder: @unchecked Sendable {
     // MARK: - Audio engine
 
     private let engine = AVAudioEngine()
-    private let inputNode: AVAudioInputNode
     private let _tmpFile: URL
     private let fileHandle: FileHandle
     private var _running = false
     private var _frameCount: Int = 0
-    private var _writingHeader: Bool = true
+    private var _writingHeader: Bool = false
     private let _energyLock = NSLock()
     private var _energyTimeline: [(frame: Int, energy: Float)] = []
     private let _lock = NSLock()
@@ -117,6 +116,14 @@ public final class Recorder: @unchecked Sendable {
     private let _mixBuffer = AudioMixBuffer(capacity: 32_000)
     private var _systemAudioCapture: SystemAudioCapture?
 
+    /// Native-hardware-format → recording-format resampler. AVAudioEngine
+    /// does no input resampling: a fixed-rate tap throws an uncatchable
+    /// ObjC exception ("Failed to create tap due to format mismatch") when
+    /// the hardware IO rate differs from 16 kHz, so the tap installs in
+    /// the native format and this filter resamples + downmixes in the
+    /// IO-thread callback. Only touched from that one thread.
+    private var resampler: AudioResampler?
+
     /// Create a recorder targeting a temporary file in the given directory.
     ///
     /// On ``stop``, the temp file is finalized with a correct WAV header.
@@ -124,15 +131,13 @@ public final class Recorder: @unchecked Sendable {
     public init(tempDirectory: URL = URL(fileURLWithPath: "/tmp")) {
         let name = "trnscrb-\(UUID().uuidString).wav"
         self._tmpFile = tempDirectory.appendingPathComponent(name)
-        // Create the file with a 44-byte placeholder header so the handle
-        // can be opened for writing; the real header is written in ``stop``.
-        FileManager.default.createFile(
-            atPath: _tmpFile.path,
-            contents: Data(repeating: 0, count: 44)
-        )
+
+        // Create the file with a 44-byte placeholder header; audio is
+        // appended after it and the header is finalized in ``stop``.
+        // (FileHandle(forWritingTo:) needs the file to exist first.)
+        try! Data(repeating: 0, count: 44).write(to: _tmpFile)
         self.fileHandle = try! FileHandle(forWritingTo: _tmpFile)
         try! fileHandle.seek(toFileOffset: 44)
-        self.inputNode = engine.inputNode
     }
 
     // MARK: - System audio
@@ -149,8 +154,8 @@ public final class Recorder: @unchecked Sendable {
 
         let capture = SystemAudioCapture(onChunk: { [weak self] samples in
             guard let self else { return }
-            samples.withUnsafeBufferPointer { buf in
-                self._mixBuffer.push(buf)
+            samples.withUnsafeBufferPointer { ptr in
+                self._mixBuffer.push(ptr)
             }
         })
         do {
@@ -181,19 +186,15 @@ public final class Recorder: @unchecked Sendable {
 
         // Reset state
         _frameCount = 0
-        _writingHeader = true
         _energyTimeline = []
+        resampler = nil
 
-        // Configure engine — 16 kHz mono float32.
-        let format = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: Double(recordingSampleRate),
-            channels: recordingChannels,
-            interleaved: true
-        )!
-
-        // Install tap — called on a background thread.
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
+        // Configure engine — record 16 kHz mono float32.
+        // Install the tap in the input's native format (nil): a fixed-rate
+        // tap throws an uncatchable ObjC exception when the hardware IO
+        // rate differs from the requested rate, so the tap takes the
+        // native format and onAudio resamples to the recording format.
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, time in
             self?.onAudio(buffer: buffer)
         }
 
@@ -211,21 +212,21 @@ public final class Recorder: @unchecked Sendable {
     public func stop() -> URL? {
         // Stop the capture first (outside the lock) so the tap callback
         // can't fire on the file handle while we finalize below.
-        inputNode.removeTap(onBus: 0)
-        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        try? engine.stop()
+        stopSystemAudio()
 
         _lock.lock()
         defer { _lock.unlock() }
         guard _running else { return nil }
 
-        // Stop system audio capture, then discard any pending samples so
-        // they don't bleed into the next recording.
-        stopSystemAudio()
+        // Discard any pending system audio so it doesn't bleed into the
+        // next recording.
         _mixBuffer.reset()
 
-        // Graceful drain: keep recording briefly after stop so the last
-        // words aren't cut off. The CT2 transcriber's endpointer handles
-        // trailing silence naturally, so a small tail (0.5 s) is enough.
+        // Graceful drain: append a silence tail so the last words aren't
+        // cut off. The CT2 transcriber's endpointer handles trailing
+        // silence naturally, so a short tail is enough.
         let trailFrames = Int(recordingTrailSilence * Double(recordingSampleRate))
         let silenceBytes = trailFrames * Int(recordingChannels) * Int(recordingBitsPerSample / 8)
         let silence = Data(repeating: 0, count: silenceBytes)
@@ -272,12 +273,55 @@ public final class Recorder: @unchecked Sendable {
 
     // MARK: - Audio callback
 
-    private func onAudio(buffer: AVAudioPCMBuffer) {
-        guard _running else { return }
+    /// Pulls mono float32 samples (native input rate) out of a tap buffer:
+/// float32/int16/int32 taps, multi-channel averaged.
+    private func nativeMonoSamples(_ buffer: AVAudioPCMBuffer) -> [Float32]? {
+        let frames = Int(buffer.frameLength)
+        guard frames > 0 else { return nil }
+        let channels = Int(buffer.format.channelCount)
+        guard channels > 0 else { return nil }
 
-        let floatChannelData = buffer.floatChannelData!
-        let channelData = floatChannelData[0]
-        let frameCount = Int(buffer.frameLength)
+        var out = [Float32](repeating: 0, count: frames)
+        switch buffer.format.commonFormat {
+        case .pcmFormatFloat32:
+            guard let ch = buffer.floatChannelData else { return nil }
+            for c in 0..<channels {
+                let d = ch[c]
+                for i in 0..<frames { out[i] += d[i] }
+            }
+        case .pcmFormatInt16:
+            guard let ch = buffer.int16ChannelData else { return nil }
+            for c in 0..<channels {
+                let d = ch[c]
+                for i in 0..<frames { out[i] += Float(d[i]) / 32768.0 }
+            }
+        case .pcmFormatInt32:
+            guard let ch = buffer.int32ChannelData else { return nil }
+            for c in 0..<channels {
+                let d = ch[c]
+                for i in 0..<frames { out[i] += Float(d[i]) / 2147483648.0 }
+            }
+        default:
+            TrnscrbLog.shared.warning("Unsupported mic tap format \(buffer.format) — dropping audio")
+            return nil
+        }
+        if channels > 1 {
+            let norm = 1.0 / Float(channels)
+            for i in 0..<frames { out[i] *= norm }
+        }
+        return out
+    }
+
+    private func onAudio(buffer: AVAudioPCMBuffer) {
+        guard !_writingHeader else { return }
+
+        guard let native = nativeMonoSamples(buffer) else { return }
+        if resampler == nil {
+            guard buffer.format.sampleRate > 0 else { return }
+            resampler = AudioResampler(srcRate: buffer.format.sampleRate, dstRate: recordingSampleRate)
+        }
+        guard let channelData = resampler?.process(native), !channelData.isEmpty else { return }
+        let frameCount = channelData.count
 
         // Compute energy (mean-square) for attribution.
         var energy: Float = 0
@@ -298,7 +342,7 @@ public final class Recorder: @unchecked Sendable {
         if mixFrameCount > 0 {
             mixSamples = [Float32](repeating: 0, count: mixFrameCount)
             mixSamples.withUnsafeMutableBufferPointer { buf in
-                _mixBuffer.drain(into: buf, frameCount: mixFrameCount)
+                _ = _mixBuffer.drain(into: buf, frameCount: mixFrameCount)
             }
         }
 
@@ -306,7 +350,7 @@ public final class Recorder: @unchecked Sendable {
         let int16Buffer = UnsafeMutableBufferPointer<Int16>.allocate(capacity: frameCount)
         for i in 0..<frameCount {
             let micSample = channelData[i]
-            let sysSample = mixFrameCount > 0 ? mixSamples[i] : 0
+            let sysSample = i < mixFrameCount ? mixSamples[i] : 0
             // Mix: average the two sources (0.5 each to prevent clipping).
             let mixed = (micSample + sysSample) * 0.5
             let clamped = max(-1.0, min(1.0, mixed))
@@ -315,7 +359,7 @@ public final class Recorder: @unchecked Sendable {
 
         _lock.lock()
         defer { _lock.unlock() }
-        try? fileHandle.write(contentsOf: Data(bytes: int16Buffer.baseAddress!, count: int16Buffer.count * 2))
+        _ = try? fileHandle.write(contentsOf: Data(buffer: int16Buffer))
         _frameCount += frameCount
         int16Buffer.deallocate()
     }
@@ -326,35 +370,30 @@ public final class Recorder: @unchecked Sendable {
     private func wavHeader(sampleRate: Int, channels: Int, dataBytes: Int) -> Data {
         let byteRate = sampleRate * channels * Int(recordingBitsPerSample / 8)
         let blockAlign = channels * Int(recordingBitsPerSample / 8)
+        var riffSize = Int32(dataBytes + 36)
+        var fmtSize = Int32(16)
+        var pcmFormat = Int16(1)
+        var ch = Int16(channels)
+        var rate = Int32(sampleRate)
+        var byteRateV = Int32(byteRate)
+        var blockAlignV = Int16(blockAlign)
+        var bits = Int16(recordingBitsPerSample)
+        var dataSize = Int32(dataBytes)
+
         var data = Data(capacity: 44)
-
-        func appendU32(_ value: Int32) {
-            var v = value
-            data.append(Data(bytes: &v, count: 4))
-        }
-        func appendU16(_ value: Int16) {
-            var v = value
-            data.append(Data(bytes: &v, count: 2))
-        }
-
-        // RIFF header
         data.append(contentsOf: "RIFF".utf8)
-        appendU32(Int32(dataBytes + 36))
+        data.append(Data(bytes: &riffSize, count: 4))
         data.append(contentsOf: "WAVE".utf8)
-
-        // fmt chunk
         data.append(contentsOf: "fmt ".utf8)
-        appendU32(16)                          // chunk size
-        appendU16(1)                          // PCM format
-        appendU16(Int16(channels))
-        appendU32(Int32(sampleRate))
-        appendU32(Int32(byteRate))
-        appendU16(Int16(blockAlign))
-        appendU16(Int16(recordingBitsPerSample))
-
-        // data chunk
+        data.append(Data(bytes: &fmtSize, count: 4))
+        data.append(Data(bytes: &pcmFormat, count: 2))
+        data.append(Data(bytes: &ch, count: 2))
+        data.append(Data(bytes: &rate, count: 4))
+        data.append(Data(bytes: &byteRateV, count: 4))
+        data.append(Data(bytes: &blockAlignV, count: 2))
+        data.append(Data(bytes: &bits, count: 2))
         data.append(contentsOf: "data".utf8)
-        appendU32(Int32(dataBytes))
+        data.append(Data(bytes: &dataSize, count: 4))
 
         return data
     }
