@@ -128,7 +128,11 @@ public final class Recorder: @unchecked Sendable {
     ///
     /// On ``stop``, the temp file is finalized with a correct WAV header.
     /// Callers can later transcribe it with ``CT2Transcriber``.
-    public init(tempDirectory: URL = URL(fileURLWithPath: "/tmp")) {
+    ///
+    /// The default directory is ``NSTemporaryDirectory`` — the same place
+    /// ``TrnscrbApp`` scans for orphaned recordings on startup, and the
+    /// Swift equivalent of Python's ``tempfile.gettempdir()``.
+    public init(tempDirectory: URL = URL(fileURLWithPath: NSTemporaryDirectory())) {
         let name = "trnscrb-\(UUID().uuidString).wav"
         self._tmpFile = tempDirectory.appendingPathComponent(name)
 
@@ -421,7 +425,7 @@ public final class Recorder: @unchecked Sendable {
     public var outputPath: URL? { nil }
     public var energyTimeline: [(frame: Int, energy: Float)] { [] }
 
-    public init(tempDirectory: URL = URL(fileURLWithPath: "/tmp")) {}
+    public init(tempDirectory: URL = URL(fileURLWithPath: NSTemporaryDirectory())) {}
     public func start() throws { throw RecorderError.audioEngineFailure("Recorder not available on Linux") }
     public func stop() -> URL? { nil }
     public func snapshot() -> URL? { nil }
