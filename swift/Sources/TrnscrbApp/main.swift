@@ -146,6 +146,8 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     /// The combo the current monitor was armed with, so a setting change
     /// re-arms instead of silently keeping the old key.
     private var pttArmedSpec: String?
+    /// Whether the tap was built while the Input Monitoring grant was present.
+    private var pttArmedWithAccess = false
 
     /// Auto-transcribe watcher (simplified MicWatcher).
     private enum WatcherMode { case off, primed, meeting }
@@ -953,6 +955,9 @@ private static func whisperModelDir() -> URL? {
                     self.primingRecorder = false
                     self.dictationHUD.hide()
                     self.logger.error("Failed to start dictation: \(error)")
+                    self.notify(
+                        "Trnscrb", "Microphone unavailable",
+                        "Grant Microphone access in System Settings → Privacy & Security")
                     self.notify("Trnscrb", "Dictation failed", "\(error)")
                 }
             }
@@ -1195,6 +1200,9 @@ private static func whisperModelDir() -> URL? {
                 && (monitor?.disabledReason.isEmpty ?? false)
                 && listenAccess),
             "listen_access": .bool(listenAccess),
+            // Published so `trnscrb ptt check` can name the missing grant
+            // instead of guessing at a dead tap.
+            "accessibility": .bool(Paste.isTrusted()),
         ]
         if let last = monitor?.lastEvent {
             ptt["last_event"] = .object([
@@ -1238,7 +1246,12 @@ private static func whisperModelDir() -> URL? {
             if dictationMode == nil && monitor.state.holding {
                 monitor.state.reset()
             }
-            if monitor.active, monitor.disabledReason.isEmpty, pttArmedSpec == spec {
+            // A tap created without the Input Monitoring grant exists but
+            // never delivers events. Once the user grants it, the tap has to
+            // be rebuilt — otherwise PTT stays dead until the app restarts.
+            let accessNow = CGPreflightListenEventAccess()
+            if monitor.active, monitor.disabledReason.isEmpty, pttArmedSpec == spec,
+               pttArmedWithAccess == accessNow {
                 pttItem?.title = "PTT: on (\(key.display))"
                 return
             }
@@ -1266,6 +1279,7 @@ private static func whisperModelDir() -> URL? {
         if monitor.start() {
             pttMonitor = monitor
             pttArmedSpec = spec
+            pttArmedWithAccess = CGPreflightListenEventAccess()
             pttNoPermissionNotified = false
             pttItem?.title = "PTT: on (\(key.display))"
             logger.info("PTT enabled: \(spec)")

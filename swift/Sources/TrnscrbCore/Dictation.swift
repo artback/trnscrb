@@ -20,6 +20,30 @@ public enum DictationPreset: String, Sendable {
     }
 }
 
+
+/// Root-mean-square level of a 16-bit PCM WAV (0…1), or 0 when unreadable.
+private func wavRMS(_ url: URL) -> Float {
+    guard let data = try? Data(contentsOf: url), data.count > 44 else { return 0 }
+    let samples = data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> (sum: Double, count: Int) in
+        let bytes = raw.dropFirst(44)
+        let count = bytes.count / 2
+        guard count > 0 else { return (0, 0) }
+        var sum = 0.0
+        var index = 0
+        bytes.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
+            let values = buf.bindMemory(to: Int16.self)
+            while index < count {
+                let sample = Double(values[index]) / 32768.0
+                sum += sample * sample
+                index += 1
+            }
+        }
+        return (sum, count)
+    }
+    guard samples.count > 0 else { return 0 }
+    return Float((samples.sum / Double(samples.count)).squareRoot())
+}
+
 /// Dictation result from ``finish``.
 public struct DictationResult: Sendable {
     public var preset: String
@@ -126,6 +150,22 @@ public final class Dictation: @unchecked Sendable {
         storage: StoragePaths,
         saveNote: Bool = true
     ) -> DictationResult {
+        // Refuse near-silence before the model sees it: Whisper invents
+        // whole sentences ("Thank you.", "Quand il f appear gras") out of a
+        // quiet room, and those land on the clipboard as if they were real.
+        if wavRMS(audioPath) < 0.004 {
+            try? FileManager.default.removeItem(at: audioPath)
+            return DictationResult(
+                preset: preset.rawValue,
+                text: "",
+                plain: "",
+                onClipboard: false,
+                durationSecs: 0,
+                injected: false,
+                pasted: false
+            )
+        }
+
         // Transcribe.
         let segments: [ASRSegment]
         do {
