@@ -206,6 +206,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         if !CGPreflightListenEventAccess() {
             _ = CGRequestListenEventAccess()
         }
+        if !Paste.isTrusted() {
+            _ = Paste.requestTrust()
+        }
         startup()
     }
 
@@ -914,6 +917,9 @@ private static func whisperModelDir() -> URL? {
         guard state == .idle, dictationMode == nil, !primingRecorder else { return false }
         if watcherMode == .primed { stopWatcher(discard: true) }
         primingRecorder = true
+        // Feedback first: priming the audio engine takes a beat, and the
+        // keystroke should feel answered immediately.
+        dictationHUD.show()
         // Same background priming as meetings: recorder start blocks on
         // SCK/TCC and must not freeze the menu.
         let thread = Thread { [weak self] in
@@ -1073,12 +1079,30 @@ private static func whisperModelDir() -> URL? {
 
             if !result.plain.isEmpty {
                 self.logger.info("Dictation (\(preset.label)): \(result.plain.prefix(80))")
+
+                // Dictation's whole point is the text landing at the cursor.
+                // `Dictation.finish` only copies to the clipboard, so paste
+                // here when the user asked for it (default on).
+                var pasted = false
+                var pasteNote = ""
+                if preset == .message {
+                    let wantPaste = Settings.get("paste_on_dictation")?.bool ?? true
+                    if wantPaste {
+                        if Paste.isTrusted() {
+                            pasted = Paste.sendCommandV()
+                            pasteNote = pasted ? " pasted" : " ⌘V failed"
+                        } else {
+                            pasteNote = " — grant Accessibility to paste"
+                            self.logger.warning("Dictation paste needs Accessibility")
+                        }
+                    }
+                }
+
                 if preset == .message {
                     let preview = result.plain.prefix(100)
-                    let detail = result.pasted ? " pasted" : ""
                     DispatchQueue.main.async {
                         self.notify("Trnscrb", "Dictation — Message",
-                                    "\(preview)\(result.plain.count > 100 ? "…" : "")\(detail)")
+                                    "\(preview)\(result.plain.count > 100 ? "…" : "")\(pasteNote)")
                     }
                 } else {
                     let path = result.path ?? "saved"

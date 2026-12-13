@@ -132,7 +132,10 @@ public final class Dictation: @unchecked Sendable {
             let result = try transcriber.transcribe(
                 wavPath: audioPath.path,
                 sampleRate: Int(16000),
-                beamSize: 5,
+                // Beam 1 for dictation: the text lands at the cursor, so
+                // ~2x faster decoding matters more than beam search's
+                // marginal accuracy gain on a short, close-mic clip.
+                beamSize: 1,
                 language: nil,
                 initialPrompt: nil
             )

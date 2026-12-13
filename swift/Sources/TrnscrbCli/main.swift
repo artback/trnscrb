@@ -307,6 +307,12 @@ private func cmdTranscribe(_ args: [String]) {
         meetingName = audioURL.deletingPathExtension().lastPathComponent
     }
 
+    var beam = 5
+    if let idx = args.firstIndex(where: { $0 == "--beam" }), idx + 1 < args.count,
+       let value = Int(args[idx + 1]) {
+        beam = max(1, min(5, value))
+    }
+
     print("Transcribing \(audioURL.lastPathComponent) …")
 
     do {
@@ -321,7 +327,7 @@ private func cmdTranscribe(_ args: [String]) {
         try transcriber.load(modelPath: dir.path, device: "cpu")
 
         let result = try transcriber.transcribe(
-            wavPath: audioURL.path, sampleRate: 16000, beamSize: 5,
+            wavPath: audioURL.path, sampleRate: 16000, beamSize: beam,
             language: nil, initialPrompt: nil)
 
         let segments = result.segments.map {
@@ -1144,6 +1150,34 @@ private func cmdInstall(_ args: [String]) {
 
 // MARK: - start
 
+
+/// The pid of a live menu-bar instance, or nil.
+///
+/// `NSRunningApplication` and LaunchServices both miss the app when it was
+/// launched from a different copy of the bundle (the keg vs /Applications),
+/// so ask the process table — it is the only source that always agrees.
+private func runningTrnscrbPid() -> Int32? {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/ps")
+    process.arguments = ["-axo", "pid=,command="]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do { try process.run() } catch { return nil }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard let output = String(data: data, encoding: .utf8) else { return nil }
+    for line in output.split(separator: "\n") {
+        guard line.contains("Trnscrb.app/Contents/MacOS/Trnscrb"),
+              !line.contains("grep") else { continue }
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if let first = trimmed.split(separator: " ").first, let pid = Int32(first) {
+            return pid
+        }
+    }
+    return nil
+}
+
 private func cmdStart() {
     // Homebrew keeps the app one level down (Cellar/trnscrb/<version>/) with
     // a stable `opt` link; the old code looked directly in Cellar/trnscrb/ and
@@ -1184,6 +1218,15 @@ private func cmdStart() {
     guard let app = found else {
         err("Trnscrb.app not found. Install it with `brew install trnscrb`, "
             + "or build it with `swift/build-app.sh`.")
+        return
+    }
+
+    // One instance only: launching a second copy (the keg bundle next to the
+    // /Applications one) leaves two menu-bar icons fighting over the
+    // microphone and the live session. Ask the window server rather than
+    // app_state, which goes stale when an instance is killed.
+    if let pid = runningTrnscrbPid() {
+        print("Trnscrb is already running (pid \(pid)).")
         return
     }
 
