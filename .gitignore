@@ -1,9 +1,3 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-*.egg
-
 # Build / dist
 dist/
 build/
@@ -16,10 +10,9 @@ swift/.build/
 
 # Local tool caches
 .opencode/
-.ruff_cache/
+.oc-worktrees/
 
 # Runtime artefacts
 *.wav
 *.log
-/trnscrb/__pycache__/
-.oc-worktrees/
+.env
