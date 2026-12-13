@@ -1,5 +1,32 @@
-#if os(macOS)
 import Foundation
+
+/// One-shot verification that the tap and the combo actually fire.
+///
+/// Armed by the menu bar when the CLI asks (`trnscrb ptt check`); the next
+/// press of the PTT key is verified, never dictated.
+public struct PTTSelfTest: Sendable {
+    /// Whether the test is still waiting for a press.
+    public var armed = false
+    /// Unix time after which a press no longer counts.
+    public var deadline: TimeInterval = 0
+    /// Ties the verdict to the request that armed it.
+    public var nonce = ""
+    /// `pass`, `modifiers_missing`, `no_event`, or nil while in flight.
+    public var result: String?
+    public var detail = ""
+    public var t: TimeInterval = 0
+
+    public init() {}
+    init(armed: Bool, deadline: TimeInterval, nonce: String) {
+        self.armed = armed
+        self.deadline = deadline
+        self.nonce = nonce
+    }
+}
+
+
+
+#if os(macOS)
 import CoreGraphics
 
 /// Push-to-talk event tap: a listen-only CGEvent tap watching the HID
@@ -254,30 +281,6 @@ public final class EventTap: @unchecked Sendable {
 }
 
 // MARK: - PTT Monitor
-
-/// One-shot verification that the tap and the combo actually fire.
-///
-/// Armed by the menu bar when the CLI asks (`trnscrb ptt check`); the next
-/// press of the PTT key is verified, never dictated.
-public struct PTTSelfTest: Sendable {
-    /// Whether the test is still waiting for a press.
-    public var armed = false
-    /// Unix time after which a press no longer counts.
-    public var deadline: TimeInterval = 0
-    /// Ties the verdict to the request that armed it.
-    public var nonce = ""
-    /// `pass`, `modifiers_missing`, `no_event`, or nil while in flight.
-    public var result: String?
-    public var detail = ""
-    public var t: TimeInterval = 0
-
-    public init() {}
-    init(armed: Bool, deadline: TimeInterval, nonce: String) {
-        self.armed = armed
-        self.deadline = deadline
-        self.nonce = nonce
-    }
-}
 
 /// Hold the configured combo to dictate; release to stop and paste.
 ///
