@@ -9,7 +9,7 @@ import TrnscrbCT2
 import TrnscrbONNX
 import TrnscrbObjC
 
-let VERSION = "0.9.9"
+let VERSION = "0.9.11"
 let TrnscrbCliVersion = VERSION
 
 // MARK: - Helpers
