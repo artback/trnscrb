@@ -7,6 +7,9 @@ import PackageDescription
 // The search dir is overridable so the Homebrew formula (and CI) can
 // point the linker at a staged copy; the default matches the local
 // dev layout (wheel linked into /usr/local/lib).
+let trnscrbEnv = ProcessInfo.processInfo.environment
+let ct2LibDir = trnscrbEnv["TRNSCRB_CT2_LIB_DIR"] ?? "/usr/local/lib"
+
 #if os(macOS)
 let ct2Sources = ["ct2_shim_real.cpp"]
 let ct2CxxSettings: [CXXSetting] = [
@@ -25,8 +28,6 @@ let ct2CxxSettings: [CXXSetting] = []
 let ct2LinkerSettings: [LinkerSetting] = []
 #endif
 
-let trnscrbEnv = ProcessInfo.processInfo.environment
-let ct2LibDir = trnscrbEnv["TRNSCRB_CT2_LIB_DIR"] ?? "/usr/local/lib"
 
 // ObjC @try/@catch bridge — Swift cannot catch NSExceptions, and the system
 // swallows them silently on non-main threads. The .m only compiles on
