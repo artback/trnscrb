@@ -108,6 +108,7 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private let logger = TrnscrbLog.shared
     private let storage = StoragePaths.standard
     private let transcriber = CT2Transcriber()
+    private let dictationTranscriber = CT2Transcriber()
     private let diarizer: DiarizerBackend
     private let statusItem: NSStatusItem
 
@@ -455,6 +456,12 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
                 try self.transcriber.load(modelPath: dir.path, device: "cpu")
                 self.logger.debug("warmup: CT2 model loaded")
                 self.logger.info("Transcription model loaded: \(dir.lastPathComponent)")
+                // Preload the fast dictation model so the first note does not
+                // pay for a load.
+                if let fastDir = Self.dictationModelDir() {
+                    try? self.dictationTranscriber.load(modelPath: fastDir.path, device: "cpu")
+                    self.logger.info("Dictation model loaded: \(fastDir.lastPathComponent)")
+                }
                 _ = recordOk(HEALTH_TRANSCRIPTION, detail: dir.lastPathComponent,
                                 meeting: "startup", self.storage)
                 let cluster = Settings.get("cluster_voices")?.bool ?? false
@@ -474,9 +481,18 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
 
     /// Resolve the CT2 Whisper model dir: the Swift-owned download first, then
 /// the shared HF hub cache (which the Python app may have populated).
-private static func whisperModelDir() -> URL? {
-        let size = Settings.get("model_size")?.string ?? "small"
-        return ModelBootstrap.resolveWhisperModelDir(size: size, StoragePaths.standard)
+private static func whisperModelDir(size: String? = nil) -> URL? {
+        let chosen = size ?? Settings.get("model_size")?.string ?? "small"
+        return ModelBootstrap.resolveWhisperModelDir(size: chosen, StoragePaths.standard)
+    }
+
+    /// The model used for dictation. Dictation is interactive — a sentence
+    /// lands at the cursor — so it defaults to the smallest model, which
+    /// decodes in well under a second; meetings keep `model_size`.
+    private static func dictationModelDir() -> URL? {
+        let size = Settings.get("dictation_model_size")?.string ?? "tiny"
+        if size == (Settings.get("model_size")?.string ?? "small") { return nil }
+        return whisperModelDir(size: size)
     }
 
     private static func makeDiarizer() -> DiarizerBackend {
@@ -1081,11 +1097,13 @@ private static func whisperModelDir() -> URL? {
             guard let self else { return }
             self.transcribeLock.lock()
             _ = self.ensureTranscriberLoaded()
+            let backend: TranscriberBackend = self.dictationTranscriber.isLoaded
+                ? self.dictationTranscriber : self.transcriber
             let result = Dictation.finish(
                 preset: preset,
                 startedAt: startedAt,
                 audioPath: audioPath,
-                transcriber: self.transcriber,
+                transcriber: backend,
                 storage: self.storage,
                 saveNote: saveNote
             )

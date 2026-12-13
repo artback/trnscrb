@@ -2234,6 +2234,7 @@ private func cmdConfig(_ args: [String]) {
 private func cmdConfigList() {
     let defaults: [(String, JSONValue)] = [
         ("model_size", .string("small")),
+        ("dictation_model_size", .string("tiny")),
         ("cluster_voices", .bool(false)),
         ("user_name", .string("")),
         ("server_token", .string("")),
