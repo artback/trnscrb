@@ -212,7 +212,6 @@ if command -v codesign &>/dev/null; then
             echo "  ⚠ Stable identity unusable — falling back to ad-hoc"
         fi
     elif [[ -f "${ENTITLEMENTS}" ]]; then
-    if [[ -f "${ENTITLEMENTS}" ]]; then
         codesign --force --sign - \
             --entitlements "${ENTITLEMENTS}" \
             "${APP_PATH}" 2>&1 && \
