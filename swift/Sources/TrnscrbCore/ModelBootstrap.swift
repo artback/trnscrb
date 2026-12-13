@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Model bootstrap: the Swift app is self-sufficient — it obtains the
 /// model artifacts it needs without the Python app being installed.

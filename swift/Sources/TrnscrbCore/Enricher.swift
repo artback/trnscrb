@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// LLM enrichment: summaries, action items, speaker names, drafts, and the
 /// weekly/annual rollups. Mirrors `trnscrb/enricher.py`.

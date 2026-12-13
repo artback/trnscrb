@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Client-side push to a remote transcript server, mirroring `trnscrb/push.py`.
 ///
