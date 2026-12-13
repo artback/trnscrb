@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import CoreGraphics
 import EventKit
 import Foundation
 import UserNotifications
@@ -133,6 +134,8 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var dictationSaveNote = true
     private var dictationStartedAt: Date?
     private let dictationWatchdogStop = StopFlag()
+    private let dictationHUD = DictationHUD()
+    private var signalSources: [DispatchSourceSignal] = []
 
     /// PTT (push-to-talk).
     private var pttMonitor: PTTMonitor?
@@ -140,6 +143,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var pttUserDisabled = false
     private var pttTimer: Timer?
     private var pttNoPermissionNotified = false
+    /// The combo the current monitor was armed with, so a setting change
+    /// re-arms instead of silently keeping the old key.
+    private var pttArmedSpec: String?
 
     /// Auto-transcribe watcher (simplified MicWatcher).
     private enum WatcherMode { case off, primed, meeting }
@@ -193,7 +199,54 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        installSignalHandlers()
         startup()
+    }
+
+    /// CLI control surface: `trnscrb toggle` (SIGUSR1) and
+    /// `trnscrb dictate` / `dictation start|stop` (SIGUSR2). Without these
+    /// the signals killed nothing but also did nothing — the commands
+    /// silently had no effect.
+    private func installSignalHandlers() {
+        signal(SIGUSR1, SIG_IGN)
+        signal(SIGUSR2, SIG_IGN)
+
+        let toggle = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        toggle.setEventHandler { [weak self] in
+            self?.toggleRecordingFromCLI()
+        }
+        toggle.resume()
+        signalSources.append(toggle)
+
+        let dictation = DispatchSource.makeSignalSource(signal: SIGUSR2, queue: .main)
+        dictation.setEventHandler { [weak self] in
+            self?.toggleDictationFromCLI()
+        }
+        dictation.resume()
+        signalSources.append(dictation)
+    }
+
+    private func toggleRecordingFromCLI() {
+        if state == .recording {
+            stopRecording(nil)
+        } else if dictationMode == nil {
+            startRecording(nil)
+        }
+    }
+
+    private func toggleDictationFromCLI() {
+        if dictationMode != nil {
+            stopDictation(nil)
+            return
+        }
+        let request = Storage.takeDictationStartRequest()
+        let preset = DictationPreset(rawValue: request?["preset"]?.string ?? "") ?? .message
+        let saveNote = request?["save_note"]?.bool ?? true
+        if !startDictation(preset: preset) {
+            logger.warning("CLI dictation start refused (state=\(String(describing: state)))")
+        } else if !saveNote {
+            dictationSaveNote = false
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -876,6 +929,7 @@ private static func whisperModelDir() -> URL? {
                     self.dictationSaveNote = !ptt  // PTT dictation pastes, never saves a note
                     self.dictationStartedAt = Date()
                     self.dictationWatchdogStop.reset()
+                    self.dictationHUD.show()
                     self.startDictationWatchdog(ptt: ptt)
                     self.updateState()
                     self.logger.info("Dictation started: \(preset.label) (ptt=\(ptt))")
@@ -885,6 +939,7 @@ private static func whisperModelDir() -> URL? {
             } catch {
                 DispatchQueue.main.async {
                     self.primingRecorder = false
+                    self.dictationHUD.hide()
                     self.logger.error("Failed to start dictation: \(error)")
                     self.notify("Trnscrb", "Dictation failed", "\(error)")
                 }
@@ -901,6 +956,7 @@ private static func whisperModelDir() -> URL? {
         guard let path = rec.stop() else {
             dictationRecorder = nil
             dictationMode = nil
+            dictationHUD.hide()
             updateState()
             return
         }
@@ -914,6 +970,7 @@ private static func whisperModelDir() -> URL? {
 
     private func stopDictationSession() {
         dictationWatchdogStop.set()
+        dictationHUD.hide()
         dictationRecorder = nil
         dictationMode = nil
         dictationStartedAt = nil
@@ -1048,25 +1105,120 @@ private static func whisperModelDir() -> URL? {
         checkPTT()
     }
 
-    /// (Re)arm the listen-only tap every 5 s so a changed setting — or a
-    /// freshly granted Input Monitoring permission — applies without a
-    /// restart (parity with Python _ptt_check).
     private func checkPTT() {
+        reconcilePTT()
+        pickUpPTTSelftest()
+    }
+
+    /// Consume a `trnscrb ptt check` request and publish the PTT state.
+    private func pickUpPTTSelftest() {
+        if let req = Storage.takePTTCheckRequest() {
+            let nonce = req["nonce"]?.string ?? ""
+            let monitor = pttMonitor
+            // A tap object exists even without the grant but never delivers
+            // an event, so treat a missing grant as "not armed" and say so.
+            guard let monitor, monitor.active, monitor.disabledReason.isEmpty,
+                  CGPreflightListenEventAccess() else {
+                publishPTTState(selftest: [
+                    "nonce": .string(nonce),
+                    "armed": .bool(false),
+                    "result": .string("tap_not_armed"),
+                    "detail": .string(pttNotArmedReason()),
+                    "t": .number(Date().timeIntervalSince1970),
+                ])
+                return
+            }
+            monitor.armSelftest(nonce: nonce)
+            return
+        }
+        publishPTTState()
+    }
+
+    /// Why the tap cannot be armed right now — the CLI shows this verbatim,
+    /// so it names the actual cause rather than always blaming the grant.
+    private func pttNotArmedReason() -> String {
+        if pttUserDisabled {
+            return "PTT is switched off in the menu bar — turn it back on there"
+        }
+        let spec = Settings.get("dictation_ptt_key")?.string ?? ""
+        if spec.isEmpty || parsePTTKey(spec) == nil {
+            return "no PTT combo is set — `trnscrb config set dictation_ptt_key ctrl+shift+k`"
+        }
+        if !CGPreflightListenEventAccess() {
+            return "Input Monitoring is not granted to Trnscrb — System Settings → "
+                + "Privacy & Security → Input Monitoring, enable Trnscrb, then retry"
+        }
+        return "the event tap is not armed — grant Input Monitoring "
+            + "(System Settings → Privacy & Security) and retry; "
+            + "`trnscrb doctor` checks the grant"
+    }
+
+    private func publishPTTState(selftest: [String: JSONValue]? = nil) {
+        let monitor = pttMonitor
+        // A tap can exist without ever delivering an event when the Input
+        // Monitoring grant is missing, so the published state reports the
+        // grant itself — otherwise `ptt check` reports a misleading
+        // "no key event" instead of naming the real cause.
+        let listenAccess = CGPreflightListenEventAccess()
+        var ptt: [String: JSONValue] = [
+            "armed": .bool(monitor?.active == true
+                && (monitor?.disabledReason.isEmpty ?? false)
+                && listenAccess),
+            "listen_access": .bool(listenAccess),
+        ]
+        if let last = monitor?.lastEvent {
+            ptt["last_event"] = .object([
+                "t": .number(last.t),
+                "matched": .bool(last.matched),
+            ])
+        } else {
+            ptt["last_event"] = .null
+        }
+        ptt["selftest"] = .object(selftest ?? monitor?.selftestInfo() ?? [:])
+        Storage.writeAppState(["ptt": .object(ptt)])
+    }
+
+    /// (Re)arm the listen-only tap every 5 s so a changed setting — a
+    /// freshly granted Input Monitoring grant, a system-disabled tap, or a
+    /// new combo — applies without a restart (parity with Python _ptt_check).
+    private func reconcilePTT() {
         if pttUserDisabled {
             pttMonitor?.stop()
             pttMonitor = nil
+            pttArmedSpec = nil
             pttItem?.title = "PTT: off"
             return
         }
+
         guard let spec = Settings.get("dictation_ptt_key")?.string, !spec.isEmpty,
               let key = parsePTTKey(spec) else {
+            // A combo that was switched off must stop listening, not keep
+            // firing on the old key.
+            pttMonitor?.stop()
+            pttMonitor = nil
+            pttArmedSpec = nil
             pttItem?.title = "PTT: no key set"
             return
         }
-        guard pttMonitor == nil else {
-            pttItem?.title = "PTT: on (\(pttMonitor!.key.display))"
-            return
+
+        if let monitor = pttMonitor {
+            // A lost key-up leaves `holding` latched, which swallows the next
+            // press as "second press of an open press". With no dictation
+            // live the press state is stale by definition.
+            if dictationMode == nil && monitor.state.holding {
+                monitor.state.reset()
+            }
+            if monitor.active, monitor.disabledReason.isEmpty, pttArmedSpec == spec {
+                pttItem?.title = "PTT: on (\(key.display))"
+                return
+            }
+            if !monitor.disabledReason.isEmpty {
+                logger.info("PTT tap was disabled by the system (\(monitor.disabledReason)) — re-arming")
+            }
+            monitor.stop()
+            pttMonitor = nil
         }
+
         let monitor = PTTMonitor(key: key, onStart: { [weak self] in
             guard let self else { return false }
             return self.startDictation(preset: .message, ptt: true)
@@ -1078,9 +1230,12 @@ private static func whisperModelDir() -> URL? {
             self.stopDictationSession()
             self.logger.info("PTT released — transcribing")
             self.finishDictation(preset: preset, startedAt: started, saveNote: saveNote, audioPath: path)
+        }, onSelftest: { [weak self] in
+            self?.publishPTTState()
         })
         if monitor.start() {
             pttMonitor = monitor
+            pttArmedSpec = spec
             pttNoPermissionNotified = false
             pttItem?.title = "PTT: on (\(key.display))"
             logger.info("PTT enabled: \(spec)")

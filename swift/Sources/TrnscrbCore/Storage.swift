@@ -199,6 +199,11 @@ public enum Storage {
         let dest = transcriptPath(meetingName: meetingName, startedAt: startedAt, paths: paths)
             .deletingPathExtension().appendingPathExtension("wav")
         do {
+            // A preserved audio file can collide with an earlier one (same
+            // meeting name and minute); replace it instead of failing.
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try? FileManager.default.removeItem(at: dest)
+            }
             try FileManager.default.moveItem(at: audioPath, to: dest)
             TrnscrbLog.shared.warning("\(reason) — audio preserved at \(dest.path)")
             return dest
@@ -224,8 +229,15 @@ public enum Storage {
         let tmp = path.deletingLastPathComponent().appendingPathComponent(path.lastPathComponent + ".tmp")
         do {
             try text.write(to: tmp, atomically: false, encoding: .utf8)
-            try FileManager.default.moveItem(at: tmp, to: path)
+            // moveItem refuses to overwrite; replaceItemAt keeps the swap
+            // atomic, and rename handles the first write.
+            if FileManager.default.fileExists(atPath: path.path) {
+                _ = try FileManager.default.replaceItemAt(path, withItemAt: tmp)
+            } else {
+                try FileManager.default.moveItem(at: tmp, to: path)
+            }
         } catch {
+            try? FileManager.default.removeItem(at: tmp)
             TrnscrbLog.shared.error("Could not save transcript \(path.path): \(error)")
         }
     }
@@ -386,6 +398,30 @@ public enum Storage {
     public static func takePTTCheckRequest(paths: StoragePaths = .standard) -> [String: JSONValue]? {
         guard let data = readJSON(pttCheckRequestFile(paths)) else { return nil }
         try? FileManager.default.removeItem(at: pttCheckRequestFile(paths))
+        return data.object
+    }
+
+    static func dictationStartRequestFile(_ paths: StoragePaths) -> URL {
+        paths.configDir.appendingPathComponent("dictation_start.json")
+    }
+
+    /// Ask the running app to start a dictation with this preset.
+    public static func writeDictationStartRequest(
+        preset: String, saveNote: Bool, paths: StoragePaths = .standard
+    ) {
+        writeJSON(.object([
+            "preset": .string(preset),
+            "save_note": .bool(saveNote),
+            "t": .number(Date().timeIntervalSince1970),
+        ]), to: dictationStartRequestFile(paths))
+    }
+
+    /// storage.take_dictation_start_request — read and drop.
+    public static func takeDictationStartRequest(
+        paths: StoragePaths = .standard
+    ) -> [String: JSONValue]? {
+        guard let data = readJSON(dictationStartRequestFile(paths)) else { return nil }
+        try? FileManager.default.removeItem(at: dictationStartRequestFile(paths))
         return data.object
     }
 

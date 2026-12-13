@@ -470,19 +470,6 @@ static ctranslate2::StorageView to_sv(const std::vector<std::vector<float>>& mel
 // Whisper segment parsing
 // ---------------------------------------------------------------------------
 
-namespace {
-
-static std::vector<trnscrb_ct2_segment> parse_segments(
-    const std::string& text, float duration) {
-    trnscrb_ct2_segment seg;
-    seg.start = 0.f;
-    seg.end = duration;
-    seg.text = strdup(text.c_str());
-    return {seg};
-}
-
-} // namespace (segment parsing)
-
 // ---------------------------------------------------------------------------
 // Internal C++ model handle (opaque to C code)
 // ---------------------------------------------------------------------------
@@ -602,12 +589,35 @@ int trnscrb_ct2_transcribe(
         // Mel spectrogram
         int n_mels = static_cast<int>(model->replica->n_mels());
         auto mel = compute_log_mel(samples, sr, n_mels);
-        auto sv = to_sv(mel);
+        const size_t total_frames = mel.empty() ? 0 : mel[0].size();
+        const float duration = static_cast<float>(samples.size()) / sr;
 
-        // Language detection or forced language
+        // Whisper runs on fixed 30 s windows — 3000 mel frames at the 10 ms
+        // hop. A longer view fails the model's shape check, so slice the
+        // recording into windows and pad the final partial one with silence
+        // (faster-whisper pads the same way; the trailing silence is also
+        // what stops the model repeating itself on short clips).
+        const size_t max_frames = 3000;
+        std::vector<std::vector<std::vector<float>>> chunks;
+        if (total_frames == 0) {
+            chunks.emplace_back(n_mels, std::vector<float>(max_frames, 0.f));
+        } else {
+            for (size_t start = 0; start < total_frames; start += max_frames) {
+                size_t end = std::min(start + max_frames, total_frames);
+                std::vector<std::vector<float>> chunk(
+                    n_mels, std::vector<float>(max_frames, 0.f));
+                for (int m = 0; m < n_mels; m++)
+                    std::copy(mel[m].begin() + start, mel[m].begin() + end,
+                              chunk[m].begin());
+                chunks.push_back(std::move(chunk));
+            }
+        }
+
+        // Language detection probes the opening window only, matching the
+        // reference (it samples the first 30 s).
         std::string lang = language ? language : "";
         if (lang.empty() && model->replica->is_multilingual()) {
-            auto lang_res = model->replica->detect_language(sv);
+            auto lang_res = model->replica->detect_language(to_sv(chunks[0]));
             if (!lang_res.empty() && !lang_res[0].empty())
                 lang = lang_res[0][0].first;
             // CT2 returns the raw detection token ("<|en|>"); the
@@ -633,53 +643,55 @@ int trnscrb_ct2_transcribe(
             prompts.push_back(p);
         }
 
-        // faster-whisper zero-pads features to a full 30 s window
-        // (3000 frames) before generating; the trailing silence is what
-        // stops the model from looping the transcript on short
-        // recordings. Language detection above used the unpadded view,
-        // matching the reference; regenerate the view for the padded
-        // features (to_sv copies, so the earlier sv is untouched).
-        const size_t max_frames = 3000;
-        if (mel[0].size() < max_frames) {
-            for (auto& row : mel)
-                row.resize(max_frames, 0.f);
-            sv = to_sv(mel);
+        // Generate window by window, offsetting each window's segments by
+        // its start time so the transcript keeps real meeting timestamps.
+        std::vector<trnscrb_ct2_segment> segments;
+        for (size_t c = 0; c < chunks.size(); c++) {
+            auto results =
+                model->replica->generate(to_sv(chunks[c]), prompts, model->opts);
+            if (results.empty() || results[0].sequences.empty()) continue;
+
+            // sequences is (hypothesis, token) — the strings are decoded BPE
+            // tokens that carry their own leading space, so join without
+            // adding separators. Then decode the byte-character stream back
+            // to real text (Ġ -> space, high-byte chars -> their bytes).
+            std::string text;
+            for (const auto& tok : results[0].sequences[0])
+                text += tok;
+            text = decode_gpt2_bytes(text);
+
+            // Drop special tokens, then trim surrounding whitespace. A
+            // window that yields nothing but silence contributes no segment.
+            std::string clean;
+            for (size_t i = 0; i < text.size();) {
+                if (text.compare(i, 2, "<|") == 0) {
+                    size_t e = text.find("|>", i);
+                    if (e == std::string::npos) break;
+                    i = e + 2;
+                    continue;
+                }
+                clean.push_back(text[i]);
+                i++;
+            }
+            size_t b = clean.find_first_not_of(" \t\r\n");
+            if (b == std::string::npos) continue;
+            size_t e = clean.find_last_not_of(" \t\r\n");
+            clean = clean.substr(b, e - b + 1);
+
+            trnscrb_ct2_segment seg;
+            seg.start = static_cast<float>(c * 30);
+            seg.end = static_cast<float>(std::min<double>(
+                duration, static_cast<double>((c + 1) * 30)));
+            seg.text = strdup(clean.c_str());
+            segments.push_back(seg);
         }
 
-        // Generate
-        auto results = model->replica->generate(sv, prompts, model->opts);
-
-        if (results.empty() || results[0].sequences.empty()) {
-            set_error("ctranslate2: generation returned empty");
-            return -1;
+        if (!segments.empty()) {
+            out->segments = new trnscrb_ct2_segment[segments.size()];
+            std::memcpy(out->segments, segments.data(),
+                        segments.size() * sizeof(trnscrb_ct2_segment));
+            out->num_segments = static_cast<int>(segments.size());
         }
-
-        // sequences is (hypothesis, token) — the strings are decoded BPE
-        // tokens that carry their own leading space, so join without
-        // adding separators. Then decode the byte-character stream back
-        // to real text (Ġ -> space, high-byte chars -> their bytes).
-        std::string text;
-        for (const auto& tok : results[0].sequences[0])
-            text += tok;
-        text = decode_gpt2_bytes(text);
-
-        // Clean text: remove special tokens
-        auto clean = text;
-        while (true) {
-            auto s = clean.find("<|");
-            if (s == std::string::npos) break;
-            auto e = clean.find("|>", s);
-            if (e == std::string::npos) break;
-            clean.erase(s, e - s + 2);
-        }
-
-        float duration = static_cast<float>(samples.size()) / sr;
-        auto segments = parse_segments(clean, duration);
-
-        out->segments = new trnscrb_ct2_segment[segments.size()];
-        std::memcpy(out->segments, segments.data(),
-                    segments.size() * sizeof(trnscrb_ct2_segment));
-        out->num_segments = static_cast<int>(segments.size());
 
         if (!lang.empty())
             out->language = strdup(lang.c_str());

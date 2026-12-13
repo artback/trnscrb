@@ -147,6 +147,10 @@ public enum ModelBootstrap {
 
             let tmp = dir.appendingPathComponent(".\(file).part")
             try data.write(to: tmp)
+            // A re-download can leave a previous file in place; overwrite it.
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try? FileManager.default.removeItem(at: dest)
+            }
             try FileManager.default.moveItem(at: tmp, to: dest)
             TrnscrbLog.shared.info("Downloaded \(file) (\(data.count / (1024 * 1024)) MB)")
         }

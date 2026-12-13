@@ -88,6 +88,13 @@ static void* load_library(const char** tried) {
         "@rpath/libonnxruntime.1.dylib",
         "libonnxruntime.1.dylib",
         "libonnxruntime.dylib",
+        // Homebrew installs: dyld does not search the Cellar or /usr/local/lib
+        // for a bare dylib name, so name the usual keg paths explicitly. A
+        // missing entry just falls through to the next candidate.
+        "/opt/homebrew/opt/onnxruntime/lib/libonnxruntime.dylib",
+        "/usr/local/opt/onnxruntime/lib/libonnxruntime.dylib",
+        "/opt/homebrew/lib/libonnxruntime.dylib",
+        "/usr/local/lib/libonnxruntime.dylib",
     };
 #else
     static const char* candidates[] = {

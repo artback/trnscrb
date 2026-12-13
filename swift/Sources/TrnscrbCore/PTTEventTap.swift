@@ -231,6 +231,30 @@ public final class EventTap: @unchecked Sendable {
 
 // MARK: - PTT Monitor
 
+/// One-shot verification that the tap and the combo actually fire.
+///
+/// Armed by the menu bar when the CLI asks (`trnscrb ptt check`); the next
+/// press of the PTT key is verified, never dictated.
+public struct PTTSelfTest: Sendable {
+    /// Whether the test is still waiting for a press.
+    public var armed = false
+    /// Unix time after which a press no longer counts.
+    public var deadline: TimeInterval = 0
+    /// Ties the verdict to the request that armed it.
+    public var nonce = ""
+    /// `pass`, `modifiers_missing`, `no_event`, or nil while in flight.
+    public var result: String?
+    public var detail = ""
+    public var t: TimeInterval = 0
+
+    public init() {}
+    init(armed: Bool, deadline: TimeInterval, nonce: String) {
+        self.armed = armed
+        self.deadline = deadline
+        self.nonce = nonce
+    }
+}
+
 /// Hold the configured combo to dictate; release to stop and paste.
 ///
 /// ``onStart`` must return true when the dictation actually began (the
@@ -245,9 +269,16 @@ public final class PTTMonitor: @unchecked Sendable {
     public var active: Bool { _tap.active }
     /// Why the system disabled the tap.
     public var disabledReason: String { _tap.disabledReason }
+    /// The last PTT key press the tap saw.
+    public var lastEvent: (t: TimeInterval, matched: Bool)? {
+        _lastEvent.map { (t: $0.time, matched: $0.matched) }
+    }
+    /// One-shot verification state published for `trnscrb ptt check`.
+    public private(set) var selftest = PTTSelfTest()
 
     private let _onStart: () -> Bool
     private let _onStop: () -> Void
+    private let _onSelftest: (() -> Void)?
     /// Tap created lazily so closures capture `self` only after init
     /// completes (Swift's init checker blocks closure capture in init).
     private lazy var _tap: EventTap = EventTap(
@@ -259,12 +290,68 @@ public final class PTTMonitor: @unchecked Sendable {
     public init(
         key: PTTKey,
         onStart: @escaping () -> Bool,
-        onStop: @escaping () -> Void
+        onStop: @escaping () -> Void,
+        onSelftest: (() -> Void)? = nil
     ) {
         self.key = key
         self.state = PTTState(key: key)
         self._onStart = onStart
         self._onStop = onStop
+        self._onSelftest = onSelftest
+    }
+
+    // MARK: Self-test
+
+    /// Arm the one-shot check. The next press is verified, not dictated.
+    public func armSelftest(nonce: String, timeout: TimeInterval = 15) {
+        selftest = PTTSelfTest(
+            armed: true,
+            deadline: Date().timeIntervalSince1970 + timeout,
+            nonce: nonce
+        )
+        let armed = selftest
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout + 0.5) { [weak self] in
+            self?._expireSelftest(armed)
+        }
+        _notifySelftest()
+    }
+
+    /// The current self-test, shaped for `app_state.json`.
+    public func selftestInfo() -> [String: JSONValue] {
+        [
+            "nonce": .string(selftest.nonce),
+            "armed": .bool(selftest.armed && selftest.result == nil),
+            "result": selftest.result.map { .string($0) } ?? .null,
+            "detail": .string(selftest.detail),
+            "t": .number(selftest.t),
+        ]
+    }
+
+    private func _expireSelftest(_ armed: PTTSelfTest) {
+        guard selftest.nonce == armed.nonce, selftest.armed, selftest.result == nil else {
+            return
+        }
+        selftest.result = "no_event"
+        selftest.detail = "no key event reached the tap before the deadline"
+        selftest.t = Date().timeIntervalSince1970
+        selftest.armed = false
+        _notifySelftest()
+    }
+
+    /// Record a verdict once per armed test. Returns true when it landed.
+    @discardableResult
+    private func _finishSelftest(_ result: String, _ detail: String) -> Bool {
+        guard selftest.armed, selftest.result == nil else { return false }
+        selftest.result = result
+        selftest.detail = detail
+        selftest.t = Date().timeIntervalSince1970
+        selftest.armed = false
+        _notifySelftest()
+        return true
+    }
+
+    private func _notifySelftest() {
+        _onSelftest?()
     }
 
     /// Start the event tap. False when the Input Monitoring grant is missing.
@@ -282,14 +369,32 @@ public final class PTTMonitor: @unchecked Sendable {
         if kind == "down" {
             let matched = handleKeyDown(state: state, code: code, flags: flags, autorepeat: autorepeat)
             if matched {
+                // A self-test press is verified and closed without dictating;
+                // the key-up clears the press state.
+                if _finishSelftest("pass", "combo matched — tap alive, modifiers seen") {
+                    state.started = false
+                    if code == key.keyCode {
+                        _lastEvent = (Date().timeIntervalSince1970, true)
+                    }
+                    return
+                }
                 let ok = _onStart()
                 confirmStart(state: state, ok: ok)
             }
         } else {
             // "up"
+            let wasPending = state.pending
             let shouldStop = handleKeyUp(state: state, code: code)
             if shouldStop {
                 _onStop()
+            }
+            if code == key.keyCode, wasPending,
+               selftest.armed, selftest.result == nil {
+                _finishSelftest(
+                    "modifiers_missing",
+                    "the tap saw the key but the modifiers never completed the combo "
+                        + "— hold the full combo as one press"
+                )
             }
         }
 
@@ -311,6 +416,10 @@ public final class PTTMonitor: @unchecked Sendable {
         )
 
         if matched {
+            if _finishSelftest("pass", "combo completed late — modifiers arrived after the key") {
+                state.started = false
+                return
+            }
             let ok = _onStart()
             confirmStart(state: state, ok: ok)
         }
@@ -374,14 +483,20 @@ public final class PTTMonitor: @unchecked Sendable {
     public var state: PTTState = PTTState(key: PTTKey(keyCode: 0, flags: 0, spec: ""))
     public var active: Bool { false }
     public var disabledReason: String { "PTT not available on Linux" }
+    public var lastEvent: (t: TimeInterval, matched: Bool)? { nil }
+    public private(set) var selftest = PTTSelfTest()
 
     public init(
         key: PTTKey,
         onStart: @escaping () -> Bool,
-        onStop: @escaping () -> Void
+        onStop: @escaping () -> Void,
+        onSelftest: (() -> Void)? = nil
     ) {
         self.key = key
     }
+
+    public func armSelftest(nonce: String, timeout: TimeInterval = 15) {}
+    public func selftestInfo() -> [String: JSONValue] { [:] }
 
     public func start() -> Bool { false }
     public func stop() {}

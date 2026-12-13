@@ -68,20 +68,21 @@ echo "[1/4] Building with SwiftPM..."
 cd "${SCRIPT_DIR}"
 # --disable-sandbox: stop SwiftPM from applying its own (nested) manifest
 # sandbox, which macOS rejects when brew is already sandboxing the build.
-"${SWIFT_BIN}" build -c release --disable-sandbox 2>&1
+"${SWIFT_BIN}" build -c release --disable-sandbox --product trnscrb-app 2>&1
 echo ""
 
 # Find the compiled binary
+# The bundle wraps the menu-bar app product, not the CLI. Preference order
+# mirrors the products: release app, debug app, then release CLI (a bundle
+# built from the CLI cannot launch as a GUI).
 BINARY=""
 for candidate in \
-    "${SCRIPT_DIR}/.build/release/trnscrb" \
-    "${SCRIPT_DIR}/.build/debug/trnscrb" \
-    "${BUILD_DIR}/.build/release/trnscrb" \
-    "${BUILD_DIR}/.build/debug/trnscrb" \
-    ".build/release/trnscrb" \
-    ".build/debug/trnscrb" \
-    "build/release/trnscrb" \
-    "build/debug/trnscrb"; do
+    "${SCRIPT_DIR}/.build/release/trnscrb-app" \
+    "${SCRIPT_DIR}/.build/debug/trnscrb-app" \
+    "${BUILD_DIR}/.build/release/trnscrb-app" \
+    "${BUILD_DIR}/.build/debug/trnscrb-app" \
+    ".build/release/trnscrb-app" \
+    ".build/debug/trnscrb-app"; do
     if [[ -f "${candidate}" && -x "${candidate}" ]]; then
         BINARY="${candidate}"
         break
@@ -92,14 +93,8 @@ if [[ -z "${BINARY}" ]]; then
     echo "Error: compiled binary not found."
     echo "Searched paths:"
     for candidate in \
-        "${SCRIPT_DIR}/.build/release/trnscrb" \
-        "${SCRIPT_DIR}/.build/debug/trnscrb" \
-        "${BUILD_DIR}/.build/release/trnscrb" \
-        "${BUILD_DIR}/.build/debug/trnscrb" \
-        ".build/release/trnscrb" \
-        ".build/debug/trnscrb" \
-        "build/release/trnscrb" \
-        "build/debug/trnscrb"; do
+        "${SCRIPT_DIR}/.build/release/trnscrb-app" \
+        "${SCRIPT_DIR}/.build/debug/trnscrb-app"; do
         echo "  ${candidate}"
         [[ -f "${candidate}" ]] && echo "    (exists)" || echo "    (not found)"
     done

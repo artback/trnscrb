@@ -57,7 +57,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "TrnscrbCore", targets: ["TrnscrbCore"]),
-        .executable(name: "trnscrb", targets: ["TrnscrbApp"]),
+        .executable(name: "trnscrb", targets: ["TrnscrbCli"]),
+        .executable(name: "trnscrb-app", targets: ["TrnscrbApp"]),
         .executable(name: "trnscrb-server", targets: ["TrnscrbServer"]),
     ],
     dependencies: [
@@ -100,6 +101,13 @@ let package = Package(
             name: "TrnscrbApp",
             dependencies: ["TrnscrbCore", "TrnscrbCT2", "TrnscrbObjC"],
             path: "Sources/TrnscrbApp"
+        ),
+        .executableTarget(
+            name: "TrnscrbCli",
+            dependencies: [
+                "TrnscrbCore", "TrnscrbCT2", "TrnscrbONNX", "TrnscrbObjC",
+            ],
+            path: "Sources/TrnscrbCli"
         ),
         .executableTarget(
             name: "TrnscrbServer",

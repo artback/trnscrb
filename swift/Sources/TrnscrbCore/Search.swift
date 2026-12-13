@@ -271,19 +271,88 @@ private func readLines(_ file: URL) -> [String]? {
 
 // MARK: - Keyword ranker
 
+/// ASCII-case-insensitive substring test over raw bytes.
+///
+/// A prefilter only: it can false-positive on multi-byte UTF-8 (a
+/// continuation byte equal to an ASCII letter), which the caller's
+/// line-level check then rejects. It never false-negatives, because every
+/// ASCII letter is compared in both cases.
+public func dataContainsCaseInsensitive(_ data: Data, _ needle: [UInt8]) -> Bool {
+    guard !needle.isEmpty, data.count >= needle.count else { return false }
+    return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+        guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return scanCaseInsensitive(base, count: raw.count, needle)
+    }
+}
+
+/// The same test for text, without materialising a String per line.
+public func utf8ContainsCaseInsensitive<S: StringProtocol>(
+    _ haystack: S, _ needle: [UInt8]
+) -> Bool {
+    guard !needle.isEmpty else { return true }
+    if let hit = haystack.utf8.withContiguousStorageIfAvailable({ buffer in
+        guard let base = buffer.baseAddress else { return false }
+        return scanCaseInsensitive(base, count: buffer.count, needle)
+    }) {
+        return hit
+    }
+    let bytes = Array(haystack.utf8)
+    return bytes.withUnsafeBufferPointer { buffer in
+        guard let base = buffer.baseAddress else { return false }
+        return scanCaseInsensitive(base, count: buffer.count, needle)
+    }
+}
+
+/// Naive ASCII-case-insensitive scan; the needle must be pre-lowercased.
+private func scanCaseInsensitive(
+    _ base: UnsafePointer<UInt8>, count: Int, _ needle: [UInt8]
+) -> Bool {
+    guard count >= needle.count else { return false }
+    let limit = count - needle.count
+    let first = needle[0]
+    let firstLower = (first >= 65 && first <= 90) ? first + 32 : first
+    let firstUpper = (first >= 97 && first <= 122) ? first - 32 : first
+
+    var i = 0
+    while i <= limit {
+        let byte = base[i]
+        if byte == firstLower || byte == firstUpper {
+            var j = 1
+            while j < needle.count {
+                let h = base[i + j]
+                let n = needle[j]
+                let nl = (n >= 65 && n <= 90) ? n + 32 : n
+                let nu = (n >= 97 && n <= 122) ? n - 32 : n
+                if h != nl && h != nu { break }
+                j += 1
+            }
+            if j == needle.count { return true }
+        }
+        i += 1
+    }
+    return false
+}
+
 /// Literal case-insensitive phrase hits with line provenance, ranked.
 public func keywordRank(query: String, files: [URL], notesDir: URL, context: Int = 1) -> [Hit] {
     let q = query.trimmingCharacters(in: .whitespaces)
     guard !q.isEmpty else { return [] }
 
     var byFile: [URL: [Hit]] = [:]
+    let needleBytes = Array(q.lowercased().utf8)
     for file in files {
-        let lines = readLines(file)
-        guard let lines else { continue }
+        // Byte-level prefilter on the raw file: most transcripts of a large
+        // archive do not mention the query, and decoding + lowercasing them
+        // was the dominant cost of a search.
+        guard let data = try? Data(contentsOf: file) else { continue }
+        guard dataContainsCaseInsensitive(data, needleBytes) else { continue }
+
+        let text = String(decoding: data, as: UTF8.self)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
 
         var hits: [Int] = []
         for (i, line) in lines.enumerated()
-            where line.range(of: q, options: [.caseInsensitive, .regularExpression]) != nil {
+            where line.range(of: q, options: [.caseInsensitive]) != nil {
             hits.append(i)
         }
         guard !hits.isEmpty else { continue }
@@ -293,7 +362,7 @@ public func keywordRank(query: String, files: [URL], notesDir: URL, context: Int
         for cluster in clusters {
             let start = max(0, cluster.first! - context)
             let end = min(lines.count, cluster.last! + context + 1)
-            let contextLines = Array(lines[start..<end])
+            let contextLines = lines[start..<end].map(String.init)
             regions.append(
                 Hit(name: relName(file, notesDir: notesDir),
                     text: contextLines.joined(separator: "\n"),

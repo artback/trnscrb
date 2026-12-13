@@ -430,7 +430,7 @@ public final class ONNXSession: @unchecked Sendable {
         trnscrb_orx_unload(handle)
     }
 
-    static var lastError: String? {
+    public static var lastError: String? {
         guard let msg = trnscrb_orx_last_error() else { return nil }
         return String(cString: msg)
     }

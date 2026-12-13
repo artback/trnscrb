@@ -308,7 +308,7 @@ public enum ActionItems {
 
         save(items, ctx)
         render(ctx)
-        TrnscrbLog.shared.info(String(format: "Action items: +%d new, %d resolved (%s)", added, resolved, meetingTitle))
+        TrnscrbLog.shared.info("Action items: +\(added) new, \(resolved) resolved (\(meetingTitle))")
         return ["added": added, "resolved": resolved]
     }
 

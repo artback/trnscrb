@@ -5,6 +5,7 @@ import TrnscrbONNX
 public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
     public let isAvailable: Bool
     private let session: ONNXSession?
+    private let tokenizer: BertWordPieceTokenizer?
     private let embeddingDim: Int
     private let meta: [ONNXVectorIndex.SearchMetaRecord]
     private let vectors: [Float]
@@ -27,7 +28,7 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
     private static let dateStemPattern = try! NSRegularExpression(
         pattern: "(\\d{4}-\\d{2}-\\d{2})", options: [])
     private static let shapePattern = try! NSRegularExpression(
-        pattern: #"shape\s*\(\s*(\d+)\s*\)"#, options: [])
+        pattern: #"'shape'\s*:\s*\(([^)]*)\)"#, options: [])
     private static let numPattern = try! NSRegularExpression(
         pattern: #"\d+"#, options: [])
 
@@ -39,6 +40,7 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
 
         let modelsDir = cacheDirURL.appendingPathComponent("models")
         let modelPath = modelsDir.appendingPathComponent("search_embed.onnx")
+        let vocabPath = modelsDir.appendingPathComponent("vocab.txt")
 
         do {
             session = try ONNXSession(modelPath: modelPath.path)
@@ -46,6 +48,11 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
             session = nil
         }
 
+        // The embedding space only matches the index when the query is
+        // tokenized the same way the passages were; without a vocab there
+        // is no correct tokenization, so degrade to keyword search rather
+        // than feed the model nonsense.
+        self.tokenizer = BertWordPieceTokenizer(vocabFileURL: vocabPath)
         self.session = session
         self.embeddingDim = session?.outputDim ?? 384
 
@@ -58,15 +65,18 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
         }
         self.vectors = loadedVectors
 
-        self.isAvailable = session != nil && !vectors.isEmpty && !meta.isEmpty
+        self.isAvailable = session != nil && tokenizer != nil
+            && !vectors.isEmpty && !meta.isEmpty
     }
 
     // MARK: - VectorIndex protocol
 
     public func search(query: String, k: Int = 8) -> [VectorHit] {
-        guard let session, !vectors.isEmpty, !meta.isEmpty, k > 0 else { return [] }
+        guard let session, let tokenizer, !vectors.isEmpty, !meta.isEmpty, k > 0 else {
+            return []
+        }
 
-        let tokens = Self._tokenize(query)
+        let tokens = tokenizer.encode(query)
         do {
             let embedding = try session.embed(inputIds: tokens.ids, attentionMask: tokens.mask)
             let scores = Self._dotProduct(vectors, embedding: embedding)
@@ -99,7 +109,9 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
     }
 
     public func buildIndex(transcriptFiles: [URL], notesDir: URL, force: Bool = false) -> Int {
-        guard let session else { return 0 }
+        guard let session, let tokenizer else {
+            return 0
+        }
 
         let currentFiles = transcriptFiles.filter {
             !$0.lastPathComponent.hasSuffix("_weekly.txt")
@@ -120,7 +132,11 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
 
         var changedStems: Set<String> = []
         for (stem, mtime) in current {
-            if let idx = existingIndexed[stem], existingMeta[idx].mtime != mtime {
+            // A missing stem is new — Python treats `indexed.get(stem)` as
+            // None and therefore "changed".
+            if let idx = existingIndexed[stem] {
+                if existingMeta[idx].mtime != mtime { changedStems.insert(stem) }
+            } else {
                 changedStems.insert(stem)
             }
         }
@@ -138,8 +154,15 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
             .map { $0.offset }
 
         let keptMeta = keepRows.map { existingMeta[$0] }
-        let keptVecs = keepRows.enumerated()
-            .map { vectors[$0.1] }
+
+        // Copy whole rows, not single floats — `vectors` is a flat
+        // row-major matrix of `embeddingDim`-wide rows.
+        var keptVecs: [Float] = []
+        let storedRows = embeddingDim > 0 ? vectors.count / embeddingDim : 0
+        for row in keepRows where row < storedRows {
+            let start = row * embeddingDim
+            keptVecs.append(contentsOf: vectors[start..<(start + embeddingDim)])
+        }
 
         var newMeta: [SearchMetaRecord] = []
         var newPassages: [String] = []
@@ -172,7 +195,7 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
         var newVectors: [Float] = []
         if !newPassages.isEmpty {
             for passage in newPassages {
-                let tokens = Self._tokenize(passage)
+                let tokens = tokenizer.encode(passage)
                 do {
                     let embed = try session.embed(inputIds: tokens.ids, attentionMask: tokens.mask)
                     newVectors.append(contentsOf: embed)
@@ -194,7 +217,7 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
             })
             try? metaJSON?.write(to: metaFile)
             let npyFile = cacheDir.appendingPathComponent("search_vectors.npy")
-            try? Self._saveNpyVectors(allVecs!, npyFile)
+            try? Self._saveNpyVectors(allVecs!, dim: embeddingDim, npyFile)
             return allMeta.count
         } else {
             try? "[]".write(to: metaFile, atomically: true, encoding: .utf8)
@@ -204,27 +227,6 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
     }
 
     // MARK: - Private helpers (matching Search.swift patterns)
-
-    private static func _tokenize(_ text: String) -> (ids: [Int64], mask: [Int32]) {
-        let words = text.split(separator: " ").map { String($0) }
-        var tokens: [Int64] = [0]
-        var mask: [Int32] = [1]
-        for word in words {
-            let tokenIds = Self._charToIds(word)
-            tokens.append(contentsOf: tokenIds)
-            mask.append(contentsOf: Array(repeating: 1, count: tokenIds.count))
-        }
-        let maxLen = 256
-        while tokens.count < maxLen {
-            tokens.append(0)
-            mask.append(0)
-        }
-        return (Array(tokens.prefix(maxLen)), Array(mask.prefix(maxLen)))
-    }
-
-    private static func _charToIds(_ word: String) -> [Int64] {
-        Array(word.utf8).map { Int64($0) }
-    }
 
     private static func _dotProduct(_ vectors: [Float], embedding: [Float]) -> [Double] {
         guard !vectors.isEmpty, !embedding.isEmpty else { return [] }
@@ -263,55 +265,74 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
     }
 
     private static func _loadNpyVectors(_ data: Data, dim: Int) -> [Float]? {
-        guard data.count >= 12 else { return nil }
-        let magic = data.subdata(in: 0..<6)
-        let magicStr = String(bytes: magic, encoding: .ascii) ?? ""
-        guard magicStr.hasSuffix("NUMPY") else { return nil }
+        guard data.count >= 10 else { return nil }
+        let magic = String(bytes: data.subdata(in: 0..<6), encoding: .ascii) ?? ""
+        guard magic.hasSuffix("NUMPY") else { return nil }
 
-        let version = data[6]
+        // Major version at byte 6. v1 stores the header length as a uint16
+        // at byte 8; v2/v3 widen it to uint32 there. (The minor version at
+        // byte 7 is not part of the length.)
+        let major = data[6]
         let headerLen: Int
-        if version == 1 {
-            headerLen = Int(data[7])
-        } else {
+        let dataStart: Int
+        if major == 1 {
             headerLen = Int(data[8]) | (Int(data[9]) << 8)
-        }
-
-        let headerStr = String(bytes: data[10 ..< 10 + headerLen], encoding: .utf8) ?? ""
-        // Use NSRegularExpression for shape parsing (supports groups)
-        let hRange = NSRange(headerStr.startIndex..<headerStr.endIndex, in: headerStr)
-        guard let shapeMatch = shapePattern.firstMatch(in: headerStr, options: [], range: hRange) else {
-            return nil
-        }
-        // Try group 1 first (the capture group for the number), fall back to full match
-        let numRange: NSRange
-        if shapeMatch.numberOfRanges >= 2, shapeMatch.range(at: 1).location != NSNotFound {
-            numRange = shapeMatch.range(at: 1)
+            dataStart = 10
         } else {
-            numRange = shapeMatch.range
+            guard data.count >= 12 else { return nil }
+            headerLen = Int(data[8]) | (Int(data[9]) << 8)
+                | (Int(data[10]) << 16) | (Int(data[11]) << 24)
+            dataStart = 12
         }
-        guard let numStr = NSString(string: headerStr).substring(with: numRange) as String?,
-              let numVectors = Int(numStr) else {
+        guard headerLen > 0, dataStart + headerLen <= data.count else { return nil }
+
+        let header = String(bytes: data[dataStart ..< dataStart + headerLen],
+                            encoding: .utf8) ?? ""
+        let hRange = NSRange(header.startIndex..<header.endIndex, in: header)
+        guard let shapeMatch = shapePattern.firstMatch(in: header, options: [], range: hRange) else {
+            return nil
+        }
+        let shapeStr = shapeMatch.group(1, in: header)
+        let dims = shapeStr.split(separator: ",")
+            .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard let rows = dims.first, rows >= 0 else { return nil }
+        let stride = dims.count > 1 ? dims[1] : 1
+        // A 1-D file (empty index) has no data; a 2-D file must match the
+        // model's output width or the dot product would read the wrong rows.
+        if dims.count > 1 && stride != dim {
             return nil
         }
 
-        let dataStart = 10 + headerLen
-        let numBytes = numVectors * dim * MemoryLayout<Float>.size
-        guard dataStart + numBytes <= data.count else { return nil }
+        let elementCount = rows * stride
+        let byteCount = elementCount * MemoryLayout<Float>.size
+        guard dataStart + headerLen + byteCount <= data.count else { return nil }
+        if elementCount == 0 { return [] }
 
-        var floats = [Float](repeating: 0, count: numBytes)
+        var floats = [Float](repeating: 0, count: elementCount)
         floats.withUnsafeMutableBufferPointer { ptr in
-            data.copyBytes(to: ptr, from: dataStart ..< dataStart + numBytes)
+            data.copyBytes(to: ptr, from: (dataStart + headerLen)..<(dataStart + headerLen + byteCount))
         }
         return floats
     }
 
-    private static func _saveNpyVectors(_ vectors: [Float], _ url: URL) throws {
-        let header = "{'descr': '<f4', 'fortran_order': False, 'shape': (\(vectors.count),)}\n"
-        let headerBytes = header.utf8
-        let version1 = [UInt8(0x93), UInt8(0x4e), UInt8(0x55), UInt8(0x4d), UInt8(0x50), UInt8(0x59), UInt8(1), UInt8(headerBytes.count)]
+    private static func _saveNpyVectors(_ vectors: [Float], dim: Int, _ url: URL) throws {
+        guard dim > 0 else { throw CocoaError(.fileWriteInvalidFileName) }
+        let rows = vectors.count / dim
+        let shape = "(\(rows), \(dim))"
+        var header = "{'descr': '<f4', 'fortran_order': False, 'shape': \(shape), }\n"
 
-        var data = Data()
-        data.append(contentsOf: version1)
+        // numpy pads the header so the data begins on a 64-byte boundary.
+        let padding = 64 - ((10 + header.utf8.count) % 64)
+        if padding < 64 {
+            let body = header.dropLast()
+            header = String(body) + String(repeating: " ", count: padding) + "\n"
+        }
+
+        let headerBytes = Array(header.utf8)
+        var data = Data([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 1, 0])
+        let len = UInt16(headerBytes.count)
+        data.append(UInt8(len & 0xff))
+        data.append(UInt8(len >> 8))
         data.append(contentsOf: headerBytes)
         data.append(Data(bytes: vectors, count: vectors.count * MemoryLayout<Float>.size))
         try data.write(to: url)

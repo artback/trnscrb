@@ -253,26 +253,33 @@ public final class Recorder: @unchecked Sendable {
 
     /// Create a valid WAV copy of audio captured so far.
     public func snapshot() -> URL? {
+        snapshotSince(sampleOffset: 0)?.url
+    }
+
+    /// WAV copy of the audio captured after `sampleOffset` frames.
+    ///
+    /// The live-dictation preview re-transcribes only the new tail each
+    /// tick, so the per-tick work stays constant instead of growing with
+    /// the recording. Returns the snapshot path and the frame count it
+    /// reaches, to pass back as the next offset.
+    public func snapshotSince(sampleOffset: Int) -> (url: URL, endSample: Int)? {
         _lock.lock()
         defer { _lock.unlock() }
-        guard !_writingHeader, _frameCount > 0 else { return nil }
+        guard !_writingHeader, _frameCount > sampleOffset else { return nil }
 
-        let snap = _tmpFile.deletingPathExtension()
-            .appendingPathExtension("snap.wav")
-        let dataBytes = _frameCount * Int(recordingChannels) * Int(recordingBitsPerSample / 8)
+        let bytesPerFrame = Int(recordingChannels) * Int(recordingBitsPerSample / 8)
+        let startByte = 44 + sampleOffset * bytesPerFrame
+        let tmpData = try? Data(contentsOf: _tmpFile)
+        guard let data = tmpData, data.count > startByte else { return nil }
+
+        let audioData = data.subdata(in: startByte..<data.count)
         let header = wavHeader(sampleRate: Int(recordingSampleRate),
                                channels: Int(recordingChannels),
-                               dataBytes: dataBytes)
-
-        // Read the data portion and prepend a correct header.
-        let tmpData = try? Data(contentsOf: _tmpFile)
-        if let data = tmpData, data.count >= 44 {
-            let audioData = data.subdata(in: 44..<data.count)
-            let final = header + audioData
-            try? final.write(to: snap)
-            return snap
-        }
-        return nil
+                               dataBytes: audioData.count)
+        let snap = _tmpFile.deletingPathExtension()
+            .appendingPathExtension("snap-\(UUID().uuidString.prefix(8)).wav")
+        try? (header + audioData).write(to: snap)
+        return (snap, _frameCount)
     }
 
     // MARK: - Audio callback
