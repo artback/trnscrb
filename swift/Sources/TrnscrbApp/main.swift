@@ -148,6 +148,8 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var pttArmedSpec: String?
     /// Whether the tap was built while the Input Monitoring grant was present.
     private var pttArmedWithAccess = false
+    /// PTT released before the recorder finished priming.
+    private var pttStopPending = false
 
     /// Auto-transcribe watcher (simplified MicWatcher).
     private enum WatcherMode { case off, primed, meeting }
@@ -946,6 +948,13 @@ private static func whisperModelDir() -> URL? {
                     self.dictationHUD.show()
                     self.startDictationWatchdog(ptt: ptt)
                     self.updateState()
+
+                    // The key was released while we were priming.
+                    if self.pttStopPending {
+                        self.pttStopPending = false
+                        self.stopDictation(nil)
+                        return
+                    }
                     self.logger.info("Dictation started: \(preset.label) (ptt=\(ptt))")
                     self.notify("Trnscrb", "Dictation — \(preset.label)",
                                 ptt ? "Release the key to finish" : "Speak now — auto-stops on silence")
@@ -1266,7 +1275,14 @@ private static func whisperModelDir() -> URL? {
             guard let self else { return false }
             return self.startDictation(preset: .message, ptt: true)
         }, onStop: { [weak self] in
-            guard let self, let rec = self.dictationRecorder, let path = rec.stop() else { return }
+            guard let self else { return }
+            guard let rec = self.dictationRecorder else {
+                // Released before the audio engine finished priming: stop as
+                // soon as it is ready instead of recording until the watchdog.
+                self.pttStopPending = true
+                return
+            }
+            guard let path = rec.stop() else { return }
             let preset = self.dictationMode ?? .message
             let saveNote = self.dictationSaveNote
             let started = self.dictationStartedAt ?? Date()

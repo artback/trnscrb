@@ -74,13 +74,37 @@ public final class EventTap: @unchecked Sendable {
     private static let cCallback: CGEventTapCallBack = { _, type, event, refcon in
         guard let refcon else { return nil }
         let tap = Unmanaged<EventTap>.fromOpaque(refcon).takeUnretainedValue()
+
+        // Decide before handling: a key-up clears `holding`, and the
+        // decision to swallow the release depends on the press having
+        // matched.
+        var swallow = false
+        if type == .keyDown || type == .keyUp {
+            let code = UInt32(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
+            let flags = UInt32(truncatingIfNeeded: event.flags.rawValue)
+            swallow = tap.shouldSwallow?(type, code, flags) ?? false
+        }
+
         tap._handleEvent(type, event)
-        return nil
+
+        // A listen-only tap ignores the return value; an intercepting one
+        // drops the event when nil is returned.
+        return tap.intercepting && swallow ? nil : Unmanaged.passUnretained(event)
     }
 
-    public init(callback: @escaping PTTCallback, onFlagsChanged: ((UInt32) -> Void)? = nil) {
+    /// When true the tap can modify events (needs the same grant).
+    private let intercepting: Bool
+    /// Return true to swallow this event before it reaches the app.
+    var shouldSwallow: ((CGEventType, UInt32, UInt32) -> Bool)?
+
+    public init(
+        callback: @escaping PTTCallback,
+        onFlagsChanged: ((UInt32) -> Void)? = nil,
+        intercepting: Bool = false
+    ) {
         self._callback = callback
         self.onFlagsChanged = onFlagsChanged
+        self.intercepting = intercepting
     }
 
     /// Create and arm the tap. False when it cannot be created
@@ -108,7 +132,7 @@ public final class EventTap: @unchecked Sendable {
         let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .listenOnly,
+            options: intercepting ? .defaultTap : .listenOnly,
             eventsOfInterest: keyMask,
             callback: EventTap.cCallback,
             userInfo: refcon
@@ -281,10 +305,22 @@ public final class PTTMonitor: @unchecked Sendable {
     private let _onSelftest: (() -> Void)?
     /// Tap created lazily so closures capture `self` only after init
     /// completes (Swift's init checker blocks closure capture in init).
-    private lazy var _tap: EventTap = EventTap(
-        callback: self._handle,
-        onFlagsChanged: self._onFlagsChanged
-    )
+    private lazy var _tap: EventTap = {
+        let tap = EventTap(
+            callback: self._handle,
+            onFlagsChanged: self._onFlagsChanged,
+            intercepting: true
+        )
+        // Hold-to-talk must not type its own combo into the focused app:
+        // ⌃⇧K otherwise lands in the terminal as ^[[107;6u on every press.
+        tap.shouldSwallow = { [weak self] type, code, flags in
+            guard let self, code == self.key.keyCode else { return false }
+            if type == .keyUp { return self.state.holding || self.state.pending }
+            let regular = self.key.flags & ~FLAG_CAPS_LOCK
+            return (flags & regular) == regular
+        }
+        return tap
+    }()
     private var _lastEvent: (time: TimeInterval, matched: Bool)?
 
     public init(
