@@ -200,6 +200,12 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         installSignalHandlers()
+        // A tap object is created without the grant but never delivers an
+        // event. Asking once registers the app in System Settings →
+        // Input Monitoring so it can actually be enabled there.
+        if !CGPreflightListenEventAccess() {
+            _ = CGRequestListenEventAccess()
+        }
         startup()
     }
 

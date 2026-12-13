@@ -1150,6 +1150,12 @@ private func cmdStart() {
     // never found it.
     var candidates: [URL] = []
 
+    // /Applications first: that is where a user-installed copy lives, and
+    // its privacy grants are the ones tied to a stable path.
+    candidates.append(URL(fileURLWithPath: "/Applications/Trnscrb.app"))
+    candidates.append(
+        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications/Trnscrb.app"))
+
     for opt in ["/opt/homebrew/opt/trnscrb", "/usr/local/opt/trnscrb"] {
         candidates.append(
             URL(fileURLWithPath: opt).appendingPathComponent("Trnscrb.app"))
