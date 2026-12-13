@@ -147,6 +147,22 @@ final class RequestHandler: ChannelInboundHandler {
         ctx.flush()
     }
 
+    /// Raw-body response (transcript text, matching the Python server).
+    private func respText(_ ctx: ChannelHandlerContext,
+                          _ status: HTTPResponseStatus,
+                          _ text: String) {
+        let bytes = text.utf8
+        var buf = ctx.channel.allocator.buffer(capacity: bytes.count + 256)
+        buf.writeString("HTTP/1.1 \(status.code) \(status.reasonPhrase)\r\n")
+        buf.writeString("content-type: text/plain; charset=utf-8\r\n")
+        buf.writeString("access-control-allow-origin: *\r\n")
+        buf.writeString("content-length: \(bytes.count)\r\n")
+        buf.writeString("\r\n")
+        buf.writeBytes(bytes)
+        ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buf))), promise: nil)
+        ctx.flush()
+    }
+
     // ── Routing ──────────────────────────────────────────────
     private func handle(_ ctx: ChannelHandlerContext, _ req: HTTPRequestHead) {
         let paths = storagePaths(cfg)
@@ -176,10 +192,13 @@ final class RequestHandler: ChannelInboundHandler {
         switch (req.method, path) {
 
         case (.GET, "/api/health"):
+            // transcript_count is what `trnscrb remote status` prints; the
+            // Python server exposed it and the Swift client reads it.
             respJSON(ctx, .ok, .dict([
                 "service": .str("trnscrb-server"),
                 "version": .str("1.0.0"),
                 "notes_dir": .str(paths.notesDir.path),
+                "transcript_count": .num(TrnscrbCore.Storage.listTranscripts(paths).count),
             ]))
 
         case (.GET, "/api/transcripts"):
@@ -188,7 +207,7 @@ final class RequestHandler: ChannelInboundHandler {
                 "id": .str($0.id), "path": .str($0.path), "name": .str($0.name),
                 "size": .num(Int($0.size)), "modified": .str($0.modified),
             ]) }
-            respJSON(ctx, .ok, .arr(arr))
+            respJSON(ctx, .ok, .dict(["transcripts": .arr(arr)]))
 
         case (.GET, let uri) where uri.hasPrefix("/api/transcript/"):
             let id = String(uri.dropFirst("/api/transcript/".count))
@@ -196,16 +215,16 @@ final class RequestHandler: ChannelInboundHandler {
                 respJSON(ctx, .notFound, .dict(["error": .str("not found")]))
                 return
             }
-            respJSON(ctx, .ok, .dict(["id": .str(id), "content": .str(text)]))
+            respText(ctx, .ok, text)
 
         case (.POST, "/api/transcript"):
             let obj = try? JSONDecoder().decode(
                 [String: String].self, from: bodyData)
             if let obj {
-                let name = obj["name"] ?? "untitled"
-                let content = obj["content"] ?? ""
-                let url = TrnscrbCore.Storage.transcriptPath(
-                    meetingName: name, startedAt: Date(), paths: paths)
+                let name = obj["filename"] ?? obj["name"] ?? "untitled.txt"
+                let content = obj["text"] ?? obj["content"] ?? ""
+                let stem = name.hasSuffix(".txt") ? String(name.dropLast(4)) : name
+                let url = paths.notesDir.appendingPathComponent("\(stem).txt")
                 TrnscrbCore.Storage.saveTranscript(url, content, paths: paths)
                 respJSON(ctx, .created, .dict([
                     "id": .str(url.lastPathComponent),
@@ -229,7 +248,7 @@ final class RequestHandler: ChannelInboundHandler {
                 "done_date": .str($0.done_date),
                 "done_reason": .str($0.done_reason),
             ]) }
-            respJSON(ctx, .ok, .arr(arr))
+            respJSON(ctx, .ok, .dict(["transcripts": .arr(arr)]))
 
         case (.POST, "/api/action-items"):
             let obj = try? JSONDecoder().decode(

@@ -1644,8 +1644,44 @@ private func cmdServe(_ args: [String]) {
         print("Generated and saved a new token: \(newToken)")
     }
 
+    guard let binary = findServerBinary() else {
+        err("trnscrb-server not found. It ships next to the trnscrb binary; "
+            + "build it with `swift build --product trnscrb-server`.")
+        return
+    }
+
     print("Starting server on \(host):\(port) …")
-    print("(trnscrb-server binary is the full server)")
+    if !resolvedToken.isEmpty {
+        print("  token: \(resolvedToken)")
+    }
+    print("  Configure a client with:")
+    print("    trnscrb config set remote_url http://\(host):\(port)")
+    print("    trnscrb config set remote_token \(resolvedToken)")
+    print("")
+
+    // Replace this process so signals and exit codes belong to the server.
+    var arguments = [binary.path, "--host", host, "--port", "\(port)"]
+    if !resolvedToken.isEmpty { arguments.append(contentsOf: ["--token", resolvedToken]) }
+    var argv = arguments.map { strdup($0) }
+    argv.append(nil)
+    execv(binary.path, &argv)
+    err("Could not start \(binary.path): \(String(cString: strerror(errno)))")
+}
+
+/// The `trnscrb-server` binary: next to this executable, then on PATH.
+private func findServerBinary() -> URL? {
+    let fm = FileManager.default
+    if let exe = Bundle.main.executableURL?.resolvingSymlinksInPath() {
+        let sibling = exe.deletingLastPathComponent().appendingPathComponent("trnscrb-server")
+        if fm.isExecutableFile(atPath: sibling.path) { return sibling }
+    }
+    for directory in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        let candidate = "\(directory)/trnscrb-server"
+        if fm.isExecutableFile(atPath: candidate) {
+            return URL(fileURLWithPath: candidate)
+        }
+    }
+    return nil
 }
 
 // MARK: - doctor
