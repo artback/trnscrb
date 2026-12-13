@@ -7,6 +7,24 @@ import PackageDescription
 // The search dir is overridable so the Homebrew formula (and CI) can
 // point the linker at a staged copy; the default matches the local
 // dev layout (wheel linked into /usr/local/lib).
+#if os(macOS)
+let ct2Sources = ["ct2_shim_real.cpp"]
+let ct2CxxSettings: [CXXSetting] = [
+    .headerSearchPath("include"),
+    .headerSearchPath("include/half_float"),
+    .headerSearchPath("include/nlohmann"),
+    .unsafeFlags(["-std=c++17"]),
+]
+let ct2LinkerSettings: [LinkerSetting] = [
+    .linkedLibrary("ctranslate2-f05ccfd2"),
+    .unsafeFlags(["-L\(ct2LibDir)"]),
+]
+#else
+let ct2Sources = ["ct2_shim.c"]
+let ct2CxxSettings: [CXXSetting] = []
+let ct2LinkerSettings: [LinkerSetting] = []
+#endif
+
 let trnscrbEnv = ProcessInfo.processInfo.environment
 let ct2LibDir = trnscrbEnv["TRNSCRB_CT2_LIB_DIR"] ?? "/usr/local/lib"
 
@@ -72,22 +90,16 @@ let package = Package(
             path: "Sources/TrnscrbCore",
             swiftSettings: cgtapPortSettings
         ),
+        // macOS links the real CTranslate2 runtime; Linux builds the C stub
+        // (the server there has no local inference — it stores transcripts).
         .target(
             name: "TrnscrbCT2",
             dependencies: [],
             path: "Sources/TrnscrbCT2",
-            sources: ["ct2_shim_real.cpp"],
+            sources: ct2Sources,
             publicHeadersPath: "public",
-            cxxSettings: [
-                .headerSearchPath("include"),
-                .headerSearchPath("include/half_float"),
-                .headerSearchPath("include/nlohmann"),
-                .unsafeFlags(["-std=c++17"]),
-            ],
-            linkerSettings: [
-                .linkedLibrary("ctranslate2-f05ccfd2"),
-                .unsafeFlags(["-L\(ct2LibDir)"]),
-            ]
+            cxxSettings: ct2CxxSettings,
+            linkerSettings: ct2LinkerSettings
         ),
         .target(name: "TrnscrbONNX", path: "Sources/TrnscrbONNX"),
         // ObjC @try/@catch bridge — Swift cannot catch NSExceptions, and the
