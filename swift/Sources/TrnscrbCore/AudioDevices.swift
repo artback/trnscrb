@@ -1,4 +1,6 @@
+#if os(macOS)
 import CoreAudio
+#endif
 import Foundation
 
 /// One audio input device, as reported to `trnscrb devices`.
