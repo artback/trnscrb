@@ -197,6 +197,21 @@ echo ""
 echo "[3/4] Signing app..."
 if command -v codesign &>/dev/null; then
     ENTITLEMENTS="${SCRIPT_DIR}/entitlements.plist"
+    # A stable signing identity keeps the app's designated requirement the
+    # same across rebuilds, which is what stops macOS dropping the user's
+    # Input Monitoring / Accessibility grants on every upgrade. Created by
+    # `scripts/make-signing-identity.sh`; absent on CI, where ad-hoc is fine.
+    SIGN_KEYCHAIN="$HOME/Library/Keychains/trnscrb-signing.keychain-db"
+    SIGN_PASS_FILE="$HOME/.config/trnscrb/signing-keychain-pass"
+    if [[ -f "${SIGN_KEYCHAIN}" && -f "${SIGN_PASS_FILE}" ]]; then
+        security unlock-keychain -p "$(cat "${SIGN_PASS_FILE}")" "${SIGN_KEYCHAIN}" >/dev/null 2>&1 || true
+        if codesign --force --keychain "${SIGN_KEYCHAIN}" --sign "Trnscrb Local" \
+                --entitlements "${ENTITLEMENTS}" "${APP_PATH}" 2>/dev/null; then
+            echo "  Signed with the local identity (grants survive upgrades)"
+        else
+            echo "  ⚠ Stable identity unusable — falling back to ad-hoc"
+        fi
+    elif [[ -f "${ENTITLEMENTS}" ]]; then
     if [[ -f "${ENTITLEMENTS}" ]]; then
         codesign --force --sign - \
             --entitlements "${ENTITLEMENTS}" \
