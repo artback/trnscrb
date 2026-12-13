@@ -39,6 +39,13 @@ func parseConfig(_ args: [String]) -> Config {
         }
         i += 1
     }
+    // Containers carry the token in the environment (the Nomad job sets it);
+    // an explicit --token still wins.
+    if cfg.token == nil,
+       let envToken = ProcessInfo.processInfo.environment["TRNSCRB_SERVER_TOKEN"],
+       !envToken.isEmpty {
+        cfg.token = envToken
+    }
     return cfg
 }
 

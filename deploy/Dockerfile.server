@@ -1,0 +1,15 @@
+# trnscrb HTTP server, linux/amd64, for the Nomad job on kramer.
+#   docker build -f deploy/Dockerfile.server -t trnscrb-server:<version> .
+FROM swift:6.0.3 AS build
+WORKDIR /src
+COPY swift/Package.swift swift/Package.resolved ./swift/
+COPY swift/Sources ./swift/Sources
+COPY swift/Tests ./swift/Tests
+WORKDIR /src/swift
+RUN swift build -c release --product trnscrb-server --disable-sandbox
+
+FROM swift:6.0.3
+COPY --from=build /src/swift/.build/release/trnscrb-server /usr/local/bin/trnscrb-server
+ENV HOME=/data
+EXPOSE 8765
+ENTRYPOINT ["/usr/local/bin/trnscrb-server"]
