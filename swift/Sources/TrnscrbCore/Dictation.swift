@@ -21,6 +21,17 @@ public enum DictationPreset: String, Sendable {
 }
 
 
+/// Filename-safe timestamp: `2026-12-14_14-32-54`.
+///
+/// `Date.formatted(date: .numeric, time: .standard)` is locale-formatted
+/// (`12/14/2026, 2:32 PM`); used for a file name its slashes would create
+/// a nonexistent nested directory and fail the write.
+private func noteStamp(_ date: Date) -> String {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+    return f.string(from: date)
+}
+
 /// Write a brain-dump note for text that arrived without timestamps
 /// (streaming recognition), returning the file name.
 private func saveNoteFile(
@@ -28,11 +39,10 @@ private func saveNoteFile(
     _ storage: StoragePaths
 ) -> String? {
     guard !plain.isEmpty else { return nil }
-    let stamp = startedAt.formatted(date: .numeric, time: .standard)
-        .replacingOccurrences(of: "[: ]", with: "-", options: .regularExpression)
-        .prefix(12)
+    try? FileManager.default.createDirectory(
+        at: storage.notesDir, withIntermediateDirectories: true)
     let notePath = storage.notesDir
-        .appendingPathComponent("\(preset.filenamePrefix)-\(stamp).txt")
+        .appendingPathComponent("\(preset.filenamePrefix)-\(noteStamp(startedAt)).txt")
     let segment = TranscriptSegment(start: 0, end: 0, speaker: nil, text: plain)
     let transcript = Transcript.formatMeeting(
         segments: [segment], startedAt: startedAt, meetingName: preset.label)
@@ -225,8 +235,10 @@ public final class Dictation: @unchecked Sendable {
 
         // Save note (brain-dump).
         if saveNote && !plain.isEmpty {
-            let stem = "\(preset.filenamePrefix)-\(startedAt.formatted(date: .numeric, time: .standard).replacingOccurrences(of: "[: ]", with: "-", options: .regularExpression, range: nil).prefix(12))"
-            let notePath = storage.notesDir.appendingPathComponent("\(stem).txt")
+            let notePath = storage.notesDir.appendingPathComponent(
+                "\(preset.filenamePrefix)-\(noteStamp(startedAt)).txt")
+            try? FileManager.default.createDirectory(
+                at: storage.notesDir, withIntermediateDirectories: true)
 
             let asrSegments = segments
             let tsSegments: [TranscriptSegment] = asrSegments.map {
