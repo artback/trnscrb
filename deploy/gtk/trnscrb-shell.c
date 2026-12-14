@@ -61,6 +61,7 @@ typedef struct {
     double corner_radius;
     double border_width;
     double font_size;
+    double bottom_inset;
     char *hud_bg;
     char *border_color;
     char *label_color;
@@ -164,6 +165,7 @@ static void load_spec(Shell *shell) {
     shell->corner_radius = spec_double(spec, "hud", "cornerRadius", FALLBACK_HUD_RADIUS);
     shell->border_width = spec_double(spec, "hud", "borderWidth", FALLBACK_BORDER_WIDTH);
     shell->font_size = spec_double(spec, "hud", "fontSize", FALLBACK_FONT_SIZE);
+    shell->bottom_inset = spec_double(spec, "hud", "bottomInset", FALLBACK_BOTTOM_INSET);
     shell->hud_bg = spec_str(spec, "hud", "background", FALLBACK_HUD_BG);
     shell->border_color = spec_str(spec, "hud", "borderColor", FALLBACK_BORDER_COLOR);
     shell->label_color = spec_str(spec, "hud", "labelColor", FALLBACK_LABEL_COLOR);
@@ -197,6 +199,21 @@ static void apply_state(Shell *shell, const char *state) {
     else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
 
     gtk_label_set_text(GTK_LABEL(shell->state_label), human);
+    if (strcmp(shell->state, "dictating") == 0) {
+        /* Bottom-centre of the primary monitor, like the macOS HUD. */
+        GdkDisplay *display = gdk_display_get_default();
+        GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
+        if (!monitor) monitor = gdk_display_get_monitor(display, 0);
+        GdkRectangle geo;
+        if (monitor) {
+            gdk_monitor_get_geometry(monitor, &geo);
+            gtk_window_move(GTK_WINDOW(shell->hud),
+                            geo.x + (geo.width - (int)shell->hud_width) / 2,
+                            geo.y + geo.height - (int)shell->hud_height
+                                - (int)shell->bottom_inset);
+            gdk_monitor_unref(monitor);
+        }
+    }
     gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
     if (shell->hud_label) gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
     if (shell->start_button)

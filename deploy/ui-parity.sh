@@ -41,7 +41,7 @@ done < <(grep -oE '"#[0-9A-Fa-f]{6,8}"' deploy/gtk/ui-spec.json | tr -d '"' | so
 
 for pair in 'FALLBACK_HUD_WIDTH:"width"' 'FALLBACK_HUD_HEIGHT:"height"' \
             'FALLBACK_HUD_RADIUS:"cornerRadius"' 'FALLBACK_BORDER_WIDTH:"borderWidth"' \
-            'FALLBACK_FONT_SIZE:"fontSize"'; do
+            'FALLBACK_FONT_SIZE:"fontSize"' 'FALLBACK_BOTTOM_INSET:"bottomInset"'; do
   const="${pair%%:*}"
   key="${pair#*:}"
   value=$(grep -oE "${key//[[:space:]]/}[[:space:]]*:[[:space:]]*[0-9]+" \
