@@ -1031,29 +1031,120 @@ private func cmdIcons() {
 
 // MARK: - mic-status
 
-private func cmdMicStatus() {
-    #if !os(macOS)
-    print("Microphone activity detection is a macOS feature.")
-    return
-    #else
+private enum MicState {
+    case idle
+    case inUse(app: String)
+    case unavailable(String)
+}
+
+/// Resolve a command's path from PATH (nil when absent).
+#if !os(macOS)
+private func whichPath(_ name: String) -> String? {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/which")
+    task.arguments = [name]
+    let pipe = Pipe()
+    task.standardOutput = pipe
+    task.standardError = Pipe()
+    do {
+        try task.run()
+        task.waitUntilExit()
+        let out = String(
+            data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let path = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return path.isEmpty ? nil : path
+    } catch { return nil }
+}
+#endif
+
+/// Poll the platform audio stack for an active capture stream.
+/// macOS: any process holding the Coremedia IOKit device.
+/// Linux: PipeWire — open capture streams appear under Audio "Streams:"
+/// in `wpctl status`, each with an active input link (`< Source ...`).
+private func micActivity() -> MicState {
+    #if os(macOS)
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
     task.arguments = ["-c", "Coremedia", "-n", "+c", "0"]
     let pipe = Pipe()
     task.standardOutput = pipe
+    task.standardError = Pipe()
     var active = false
     do {
         try task.run()
+        task.waitUntilExit()
         let output = String(
             data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         active = !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    } catch { active = false }
+    } catch { return .unavailable("lsof failed") }
+    return active ? .inUse(app: "Coremedia") : .idle
+    #else
+    guard let wpctl = whichPath("wpctl") else {
+        return .unavailable("wpctl not found (install the pipewire package)")
+    }
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: wpctl)
+    task.arguments = ["status"]
+    let pipe = Pipe()
+    task.standardOutput = pipe
+    task.standardError = Pipe()
+    do {
+        try task.run()
+    } catch { return .unavailable("wpctl failed to run") }
+    task.waitUntilExit()
+    let out = String(
+        data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
 
-    let status = active ? "IN USE" : "idle"
-    let mark = active ? "🔴" : "⚪"
-    print("\n  Microphone: \(mark) \(status)")
+    var apps: [String] = []
+    var current: String?
+    var inAudio = false
+    var inStreams = false
 
-    if active { print("  Detected app: (Coremedia in use)") }
+    for raw in out.split(separator: "\n", omittingEmptySubsequences: false) {
+        let line = String(raw)
+        let indent = line.prefix { $0 == " " }.count
+        if indent == 0 {
+            inAudio = line.hasPrefix("Audio")
+            inStreams = false
+            continue
+        }
+        guard inAudio else { continue }
+        if line.contains("Streams:") { inStreams = true; continue }
+        guard inStreams else { continue }
+        let body = line.trimmingCharacters(in: .whitespaces)
+        guard let dot = body.firstIndex(of: "."),
+              body[body.startIndex..<dot].allSatisfy(\.isNumber)
+        else { continue }
+        let rest = body[body.index(after: dot)...].trimmingCharacters(in: .whitespaces)
+        if indent < 10 {
+            // Stream entry line, e.g. "109. pw-record"
+            current = rest
+        } else if rest.contains("<"), rest.contains("[active]"),
+                  let app = current, !apps.contains(app) {
+            // Active input link under the current stream
+            apps.append(app)
+        }
+    }
+    return apps.isEmpty ? .idle : .inUse(app: apps.joined(separator: ", "))
+    #endif
+}
+
+private func cmdMicStatus() {
+    func mark(for state: MicState) -> String {
+        if case .inUse = state { return "🔴" }
+        return "⚪"
+    }
+
+    switch micActivity() {
+    case .unavailable(let why):
+        print("\n  Microphone: detection unavailable — \(why)")
+        return
+    case .idle:
+        print("\n  Microphone: ⚪ idle")
+    case .inUse(let app):
+        print("\n  Microphone: 🔴 IN USE")
+        print("  Detected app: \(app)")
+    }
 
     print("\n  Watcher thresholds: warmup=2s  grace=15s  min_save=30s")
     print("\n  Watching for 10 seconds (press Ctrl-C to stop early)…")
@@ -1063,12 +1154,11 @@ private func cmdMicStatus() {
     for i in 1...10 {
         if !_cliRunning { break }
         Thread.sleep(forTimeInterval: 1.0)
-        let m = _cliRunning ? mark : "⚪"
-        print("  \(String(format: "%2d", i))s  \(m)")
+        let state = micActivity()
+        print("  \(String(format: "%2d", i))s  \(mark(for: state))")
     }
     print()
     restoreSignalHandler(oldHandler)
-    #endif
 }
 
 // MARK: - status
