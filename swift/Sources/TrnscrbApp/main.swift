@@ -138,6 +138,10 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private let dictationHUD = DictationHUD()
     /// Streaming recogniser for dictation; nil when Speech is unavailable.
     private var liveSpeech: LiveSpeechRecognizer?
+    /// What live typing has already put in the focused field, so the next
+    /// hypothesis only types the difference.
+    private var liveTyped = ""
+    private let liveTypeQueue = DispatchQueue(label: "trnscrb.live-type")
     private var signalSources: [DispatchSourceSignal] = []
 
     /// PTT (push-to-talk).
@@ -845,6 +849,33 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
         }
     }
 
+    /// Type only what changed since the last hypothesis.
+    ///
+    /// The recogniser revises words ("I scream" → "ice cream"), so a revision
+    /// is applied by backspacing to the common prefix and retyping. A large
+    /// rewrite means the hypothesis is still unstable — stop live typing and
+    /// let the final pass paste once instead.
+    private func typeDelta(to text: String) {
+        let current = liveTyped
+        guard text != current else { return }
+
+        let common = current.commonPrefix(with: text)
+        let removals = current.count - common.count
+        let addition = String(text.dropFirst(common.count))
+
+        guard removals <= 40 else {
+            liveTyped = current
+            return
+        }
+        if removals > 0 {
+            TextInjector.backspace(removals)
+        }
+        if !addition.isEmpty {
+            TextInjector.type(addition)
+        }
+        liveTyped = text
+    }
+
     private func ensureTranscriberLoaded() -> Bool {
         if transcriber.isLoaded { return true }
         guard let dir = Self.whisperModelDir() else { return false }
@@ -1015,6 +1046,17 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                             self.liveSpeech = speech
                             rec.audioTap = { [weak speech] buffer in speech?.append(buffer) }
                             self.logger.info("Live speech recognition started")
+
+                            // Type the words as they settle, so the sentence
+                            // grows in the focused field while you talk.
+                            let liveTyping = Settings.get("live_typing")?.bool ?? true
+                            if liveTyping, preset == .message, Paste.isTrusted() {
+                                self.liveTyped = ""
+                                speech.onUpdate = { [weak self] text in
+                                    guard let self else { return }
+                                    self.liveTypeQueue.async { self.typeDelta(to: text) }
+                                }
+                            }
                         }
                     }
                     self.startDictationWatchdog(ptt: ptt)
@@ -1154,6 +1196,11 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             _ = self.ensureTranscriberLoaded()
             let live = self.liveSpeech?.finish()
             self.liveSpeech = nil
+            // Type whatever the last hypothesis added, then stop injecting.
+            if let live {
+                self.liveTypeQueue.sync { self.typeDelta(to: live) }
+                self.liveTyped = ""
+            }
             let backend: TranscriberBackend = self.dictationTranscriber.isLoaded
                 ? self.dictationTranscriber : self.transcriber
             let result = Dictation.finish(
@@ -1176,7 +1223,8 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                 var pasted = false
                 var pasteNote = ""
                 if preset == .message {
-                    let wantPaste = Settings.get("paste_on_dictation")?.bool ?? true
+                    let wantPaste = (Settings.get("paste_on_dictation")?.bool ?? true)
+                        && live == nil
                     if wantPaste {
                         if Paste.isTrusted() {
                             pasted = Paste.sendCommandV()

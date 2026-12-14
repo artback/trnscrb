@@ -18,6 +18,9 @@ public final class LiveSpeechRecognizer {
     private var latest = ""
     private var isFinalResult = false
     private let lock = NSLock()
+    /// Called on every hypothesis (background queue) so the caller can type
+    /// the words while the user is still talking.
+    public var onUpdate: ((String) -> Void)?
 
     public static var authorizationStatus: SFSpeechRecognizerAuthorizationStatus {
         SFSpeechRecognizer.authorizationStatus()
@@ -60,11 +63,14 @@ public final class LiveSpeechRecognizer {
         task = recognizer.recognitionTask(with: request) { [weak self] result, _ in
             guard let self else { return }
             self.lock.lock()
+            var snapshot: String?
             if let result {
                 self.latest = result.bestTranscription.formattedString
                 self.isFinalResult = result.isFinal
+                snapshot = self.latest
             }
             self.lock.unlock()
+            if let snapshot { self.onUpdate?(snapshot) }
         }
         return true
     }
