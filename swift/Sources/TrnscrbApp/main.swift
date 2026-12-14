@@ -818,6 +818,7 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
 
         logger.info("Transcription complete: \(meetingName) -> \(outPath.lastPathComponent)")
         notify("Trnscrb", "Saved: \(meetingName)", "~/meeting-notes/\(outPath.lastPathComponent)")
+        integrateWithVault(meetingName: meetingName, startedAt: startedAt, text: text)
 
         // Auto-summary: the enrichment carries the action items, so the
         // tracker only learns about a meeting when this runs.
@@ -836,11 +837,15 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                     let combined = result.enrichedTranscript + "\n\n"
                         + String(repeating: "=", count: 60) + "\n\n" + result.enrichment
                     Storage.saveTranscript(outPath, combined, paths: self.storage)
+                    self.integrateWithVault(
+                        meetingName: title, startedAt: startedAt, text: combined)
                     _ = ActionItems.recordMeeting(
                         enrichment: result.enrichment, openSnapshot: snapshot,
                         meetingId: noteId, meetingTitle: title, noteName: nil,
                         when: when, ctx: ctx)
                     self.logger.info("Auto-enriched \(noteId)")
+                    self.integrateWithVault(
+                        meetingName: title, startedAt: startedAt, text: combined)
                     DispatchQueue.main.async {
                         self.notify("Trnscrb", "Summary ready: \(title)", "Action items updated")
                     }
@@ -870,6 +875,23 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
         if TextInjector.paste(addition) {
             liveTyped = text
         }
+    }
+
+    /// Mirror a finished note into the Obsidian vault when the user has
+    /// switched auto-integrate on. Returns the note name written, if any.
+    @discardableResult
+    private func integrateWithVault(
+        meetingName: String, startedAt: Date, text: String
+    ) -> String? {
+        guard Settings.get("auto_integrate")?.bool == true else { return nil }
+        var ctx = ObsidianContext.standard
+        ctx.glossaryTerms = glossaryTerms(paths: storage)
+        let name = Obsidian.mirrorTranscript(
+            meetingName: meetingName, startedAt: startedAt, text: text, ctx: ctx)
+        if let name {
+            logger.info("Integrated \(name) into the Obsidian vault")
+        }
+        return name
     }
 
     private func ensureTranscriberLoaded() -> Bool {

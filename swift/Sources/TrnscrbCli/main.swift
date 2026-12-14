@@ -145,6 +145,7 @@ func main() {
     case "server":         cmdServer()
     case "serve":          cmdServe(rest)
     case "doctor":         cmdDoctor()
+    case "diarize":        cmdDiarize(rest)
     case "devices":        cmdDevices()
     case "dictation":      cmdDictation(rest)
     case "dictate":        cmdDictate(rest)
@@ -1754,6 +1755,31 @@ private func findServerBinary() -> URL? {
 }
 
 // MARK: - doctor
+
+private func cmdDiarize(_ args: [String]) {
+    guard let path = args.first else { err("diarize <audio_file>"); return }
+    let url = URL(fileURLWithPath: path)
+    guard FileManager.default.fileExists(atPath: url.path) else {
+        err("File not found: \(path)"); return
+    }
+    let dir = ModelBootstrap.diarizationDir()
+    guard ModelBootstrap.hasDiarizationModels(), let diarizer = ONNXDiarizer(modelDir: dir) as ONNXDiarizer?, diarizer.isAvailable else {
+        err("Diarization model missing: \(dir.path)/segmentation.onnx")
+        return
+    }
+    let started = Date()
+    do {
+        let turns = try diarizer.diarize(wavPath: url.path)
+        let speakers = Set(turns.map { $0.speaker })
+        print("  \(turns.count) turn(s), \(speakers.count) speaker(s) "
+            + "in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+        for turn in turns.prefix(40) {
+            print(String(format: "  %6.1f – %6.1f  speaker %d", turn.start, turn.end, turn.speaker + 1))
+        }
+    } catch {
+        err("Diarization failed: \(error)")
+    }
+}
 
 private func cmdDoctor() {
     print("\n  Diagnosing speaker labels\n")

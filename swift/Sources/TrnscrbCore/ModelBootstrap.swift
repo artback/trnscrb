@@ -79,11 +79,10 @@ public enum ModelBootstrap {
     /// True when the diarization ONNX pair is present and loadable.
     public static func hasDiarizationModels(_ paths: StoragePaths = .standard) -> Bool {
         let dir = diarizationDir(paths)
+        // Only segmentation is required: the Swift diarizer stitches
+        // window-local speakers instead of embedding and clustering them.
         return FileManager.default.fileExists(
-            atPath: dir.appendingPathComponent("segmentation.onnx").path
-        ) && FileManager.default.fileExists(
-            atPath: dir.appendingPathComponent("embedding.onnx").path
-        )
+            atPath: dir.appendingPathComponent("segmentation.onnx").path)
     }
 
     /// The shared HF hub cache root (honours HF_HUB_CACHE / HF_HOME).
