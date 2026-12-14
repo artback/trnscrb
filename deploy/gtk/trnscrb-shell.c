@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <dlfcn.h>
 
 /* UISpec.default fallbacks — kept in sync by deploy/ui-parity.sh, which also
  * enforces that the committed ui-spec.json equals the Swift in-code default. */
@@ -189,6 +190,35 @@ static void send_command(Shell *shell, const char *json) {
     g_free(line);
 }
 
+/* Some distro GTK builds (the Ubuntu noble container's 4.14.5, for example)
+ * omit the monitor-enumeration and window-positioning symbols, while other
+ * (Arch's 4.24) have them. Probe at runtime: when present, park the HUD
+ * bottom-centre like the macOS pill; when absent, let the compositor place
+ * it. dlsym keeps the references out of the link line, so the same binary
+ * compiles against either GTK. */
+typedef void (*hud_move_fn)(GtkWidget *, int, int);
+typedef void *(*hud_primary_fn)(gpointer);
+typedef void (*hud_unref_fn)(gpointer);
+typedef void (*hud_geom_fn)(gpointer, int *, int *, int *, int *);
+
+static void position_hud(Shell *shell) {
+    hud_move_fn move = (hud_move_fn)dlsym(RTLD_DEFAULT, "gtk_window_move");
+    hud_primary_fn primary = (hud_primary_fn)dlsym(RTLD_DEFAULT, "gdk_display_get_primary_monitor");
+    hud_unref_fn unref = (hud_unref_fn)dlsym(RTLD_DEFAULT, "gdk_monitor_unref");
+    hud_geom_fn geometry = (hud_geom_fn)dlsym(RTLD_DEFAULT, "gdk_monitor_get_geometry");
+    if (!move || !primary || !unref || !geometry) return;
+
+    GdkDisplay *display = gdk_display_get_default();
+    if (!display) return;
+    GdkMonitor *monitor = primary(display);
+    if (!monitor) return;
+    int x = 0, y = 0, w = 0, h = 0;
+    geometry(monitor, &x, &y, &w, &h);
+    unref(monitor);
+    move(shell->hud, x + (w - (int)shell->hud_width) / 2,
+               y + h - (int)shell->hud_height - (int)shell->bottom_inset);
+}
+
 static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
@@ -199,21 +229,7 @@ static void apply_state(Shell *shell, const char *state) {
     else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
 
     gtk_label_set_text(GTK_LABEL(shell->state_label), human);
-    if (strcmp(shell->state, "dictating") == 0) {
-        /* Bottom-centre of the primary monitor, like the macOS HUD. */
-        GdkDisplay *display = gdk_display_get_default();
-        GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
-        if (!monitor) monitor = gdk_display_get_monitor(display, 0);
-        GdkRectangle geo;
-        if (monitor) {
-            gdk_monitor_get_geometry(monitor, &geo);
-            gtk_window_move(GTK_WINDOW(shell->hud),
-                            geo.x + (geo.width - (int)shell->hud_width) / 2,
-                            geo.y + geo.height - (int)shell->hud_height
-                                - (int)shell->bottom_inset);
-            gdk_monitor_unref(monitor);
-        }
-    }
+    if (strcmp(shell->state, "dictating") == 0) position_hud(shell);
     gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
     if (shell->hud_label) gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
     if (shell->start_button)
@@ -316,7 +332,15 @@ static void build_css(Shell *shell) {
     g_free(window_bg);
 
     GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(provider, css, -1);
+    /* load_from_string replaced load_from_data in 4.14 and both share the
+     * signature; prefer the newer one when the GTK build has it. */
+    void (*load_css)(GtkCssProvider *, const char *, gssize) =
+        (void (*)(GtkCssProvider *, const char *, gssize))
+            dlsym(RTLD_DEFAULT, "gtk_css_provider_load_from_string");
+    if (!load_css)
+        load_css = (void (*)(GtkCssProvider *, const char *, gssize))
+            dlsym(RTLD_DEFAULT, "gtk_css_provider_load_from_data");
+    if (load_css) load_css(provider, css, -1);
     gtk_style_context_add_provider_for_display(
         gdk_display_get_default(), GTK_STYLE_PROVIDER(provider),
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);

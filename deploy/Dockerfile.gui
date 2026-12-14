@@ -22,7 +22,7 @@ RUN swift build -c release --product trnscrb --disable-sandbox \
 
 COPY deploy/gtk /src/gtk
 RUN cc /src/gtk/trnscrb-shell.c -o /src/gtk/trnscrb-shell \
-      $(pkg-config --cflags --libs gtk4)
+      $(pkg-config --cflags --libs gtk4) -ldl
 
 FROM swift:6.0.3
 RUN apt-get update \
