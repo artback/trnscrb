@@ -1,0 +1,27 @@
+# trnscrb CLI with real transcription on Linux (x86_64).
+#   docker build -f deploy/Dockerfile.cli -t trnscrb-cli:local .
+FROM swift:6.0.3 AS build
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl unzip ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# CTranslate2 from the manylinux wheel: the auditwheel-hashed .so is the same
+# library the macOS build links, so the C++ shim is unchanged.
+RUN mkdir -p /opt/ct2 \
+ && curl -sL -o /tmp/ct2.whl "https://files.pythonhosted.org/packages/a5/54/96fb4ef225d687aa92a45887dabefd90ddb3d1cb3d0f7a61040174885636/ctranslate2-4.9.2-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" \
+ && unzip -q /tmp/ct2.whl -d /tmp/ct2x \
+ && cp -a /tmp/ct2x/ctranslate2.libs/. /opt/ct2/ \
+ && ln -sf /opt/ct2/libctranslate2-f05ccfd2.so.4.9.2 /opt/ct2/libctranslate2-f05ccfd2.so
+
+COPY swift/ /src/swift
+WORKDIR /src/swift
+ENV TRNSCRB_CT2_REAL=1 \
+    TRNSCRB_CT2_LIB_DIR=/opt/ct2
+RUN swift build -c release --product trnscrb --disable-sandbox
+
+FROM swift:6.0.3
+COPY --from=build /opt/ct2 /opt/ct2
+COPY --from=build /src/swift/.build/release/trnscrb /usr/local/bin/trnscrb
+ENV TRNSCRB_CT2_LIB_DIR=/opt/ct2
+ENTRYPOINT ["trnscrb"]
