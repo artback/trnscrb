@@ -441,6 +441,8 @@ public final class Recorder: @unchecked Sendable {
     public func start() throws { throw RecorderError.audioEngineFailure("Recorder not available on Linux") }
     public func stop() -> URL? { nil }
     public func snapshot() -> URL? { nil }
+    public func snapshotSince(sampleOffset: Int) -> (url: URL, endSample: Int)? { nil }
+    public var audioTap: ((Any) -> Void)?
     public func startSystemAudio() {}
     public func stopSystemAudio() {}
 }
