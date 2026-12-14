@@ -28,12 +28,10 @@ struct TrnscrbDaemon {
         // finished dictation into the focused window (ydotool/wtype) instead
         // of just notifying.
         engine.onDictationResult = { text in
-            if LinuxInjector.paste(text) {
-                TrnscrbLog.shared.info("Daemon: dictation injected into the focused window")
-            } else {
-                TrnscrbLog.shared.warning(
-                    "Daemon: text injection failed — install ydotool or wtype")
-            }
+            // Fire-and-forget: injection runs off the engine queue with a
+            // per-tool timeout, so a stuck compositor cannot wedge state.
+            TrnscrbLog.shared.info("Daemon: dictation finished, injecting into the focused window")
+            _ = LinuxInjector.paste(text)
         }
         // evdev push-to-talk: hold `linux_ptt_keycode` (an evdev code, KEY_K
         // is 36) on `linux_ptt_device` (default: first readable event device).

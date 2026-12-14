@@ -237,8 +237,13 @@ public final class Dictation: @unchecked Sendable {
                 startedAt: startedAt,
                 meetingName: preset.label
             )
-            try? transcript.write(to: notePath, atomically: true, encoding: .utf8)
-            result.path = notePath.lastPathComponent
+            do {
+                try transcript.write(to: notePath, atomically: true, encoding: .utf8)
+                result.path = notePath.lastPathComponent
+                TrnscrbLog.shared.info("Dictation: note saved -> \(notePath.path)")
+            } catch {
+                TrnscrbLog.shared.error("Dictation: note save failed: \(error)")
+            }
         }
 
         // Copy to clipboard (message preset) — macOS only.

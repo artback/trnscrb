@@ -92,43 +92,81 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
 }
 
 /// Clipboard paste / typing into the focused window on Linux.
+///
+/// Runs on a background queue through `system(3)`, not `Process`:
+/// `Process.waitUntilExit` deadlocks on this target (observed under a
+/// systemd user service — the child exits, sits unreaped as a zombie, and
+/// the waiter parks in a futex forever), and a wedge there blocks the
+/// engine's state machine. `system` reaps at the C level and the whole
+/// thing is fire-and-forget, so a stuck compositor can never hold
+/// dictation hostage. Each tool is wrapped in `timeout` for good measure.
 public enum LinuxInjector {
     @discardableResult
     public static func paste(_ text: String) -> Bool {
         guard !text.isEmpty else { return false }
-        let clipboard = setClipboard(text)
-        let pasted = shell("ydotool", ["key", "29:1", "47:1", "47:0", "29:0"])
-            || shell("wtype", ["-M", "ctrl", "-k", "v", "-m", "ctrl"])
-        return clipboard && pasted
+        DispatchQueue.global(qos: .userInitiated).async {
+            let tmp = URL(fileURLWithPath: pasteTempPath())
+            do {
+                try text.data(using: .utf8)!.write(to: tmp, options: .atomic)
+            } catch {
+                TrnscrbLog.shared.error("Injector: cannot stage text: \(error)")
+                return
+            }
+            defer { try? FileManager.default.removeItem(at: tmp) }
+
+            let clip = shell(
+                "if command -v wl-copy >/dev/null 2>&1; then timeout 5 wl-copy < \(q(tmp.path)) 2>/dev/null; "
+                + "elif command -v xclip >/dev/null 2>&1; then timeout 5 xclip -selection clipboard < \(q(tmp.path)) 2>/dev/null; "
+                + "else exit 1; fi")
+            if clip {
+                TrnscrbLog.shared.info("Injector: clipboard set")
+            } else {
+                TrnscrbLog.shared.warning("Injector: clipboard failed (no wl-copy/xclip, or timed out)")
+            }
+            let keys = shell(
+                "if command -v ydotool >/dev/null 2>&1; then timeout 5 ydotool key 29:1 47:1 47:0 29:0; "
+                + "elif command -v wtype >/dev/null 2>&1; then timeout 5 wtype -M ctrl -k v -m ctrl; "
+                + "else exit 1; fi")
+            if keys {
+                TrnscrbLog.shared.info("Injector: paste keystroke sent")
+            } else {
+                TrnscrbLog.shared.warning("Injector: keystroke failed (no ydotool/wtype, or timed out)")
+            }
+        }
+        return true
     }
 
+    /// Clipboard-only variant (shells that deliver text themselves).
     @discardableResult
     public static func setClipboard(_ text: String) -> Bool {
-        guard let data = text.data(using: .utf8) else { return false }
-        if shell("/bin/sh", ["-c", "command -v wl-copy >/dev/null && wl-copy"], stdin: data) {
-            return true
+        guard !text.isEmpty else { return false }
+        let tmp = URL(fileURLWithPath: pasteTempPath())
+        do {
+            try text.data(using: .utf8)!.write(to: tmp, options: .atomic)
+        } catch {
+            return false
         }
-        return shell("/bin/sh", ["-c", "command -v xclip >/dev/null && xclip -selection clipboard"],
-                     stdin: data)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        return shell(
+            "if command -v wl-copy >/dev/null 2>&1; then timeout 5 wl-copy < \(q(tmp.path)) 2>/dev/null; "
+            + "elif command -v xclip >/dev/null 2>&1; then timeout 5 xclip -selection clipboard < \(q(tmp.path)) 2>/dev/null; "
+            + "else exit 1; fi")
     }
 
-    private static func shell(_ tool: String, _ args: [String], stdin: Data? = nil) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = args
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        if let stdin {
-            let pipe = Pipe()
-            process.standardInput = pipe
-            do { try process.run() } catch { return false }
-            pipe.fileHandleForWriting.write(stdin)
-            try? pipe.fileHandleForWriting.close()
-        } else {
-            do { try process.run() } catch { return false }
-        }
-        process.waitUntilExit()
-        return process.terminationStatus == 0
+    /// `system(3)` fork+exec+wait: reaps at the C level, so no zombies and
+    /// no Swift semaphore to lose. Blocks the calling thread only.
+    private static func shell(_ script: String) -> Bool {
+        script.withCString { c in system(c) == 0 }
+    }
+
+    private static func pasteTempPath() -> String {
+        let dir = ProcessInfo.processInfo.environment["XDG_RUNTIME_DIR"]
+            ?? NSTemporaryDirectory()
+        return "\(dir)/trnscrb-paste-\(getpid()).txt"
+    }
+
+    private static func q(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
 #endif
