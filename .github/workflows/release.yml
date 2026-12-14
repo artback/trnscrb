@@ -127,16 +127,23 @@ jobs:
       - name: Assemble the bundle
         run: |
           set -euo pipefail
-          mkdir -p dist/trnscrb-linux-x86_64/{bin,swift,ct2,share}
-          CID=$(docker create --entrypoint /bin/true trnscrb-linux)
+          mkdir -p dist/extract dist/trnscrb-linux-x86_64/{bin,swift,ct2,share}
+          # Tar inside the container with --dereference: /usr/lib/swift/linux
+          # holds symlinks into ../host, which a host-side tar refuses to
+          # archive (target outside the archive).
+          docker run --rm --entrypoint tar trnscrb-linux \
+            -czf - --dereference \
+            /usr/local/bin/trnscrb /usr/local/bin/trnscrb-daemon /usr/local/bin/trnscrb-shell \
+            /usr/local/share/trnscrb/ui-spec.json \
+            /opt/ct2 /usr/lib/swift/linux \
+            | tar -xzf - -C dist/extract
           for b in trnscrb trnscrb-daemon trnscrb-shell; do
-            docker cp "$CID:/usr/local/bin/$b" "dist/trnscrb-linux-x86_64/bin/$b"
+            cp -a "dist/extract/usr/local/bin/$b" "dist/trnscrb-linux-x86_64/bin/$b"
           done
-          docker cp "$CID:/opt/ct2/." dist/trnscrb-linux-x86_64/ct2/
-          docker cp "$CID:/usr/lib/swift/linux/." dist/trnscrb-linux-x86_64/swift/
-          docker cp "$CID:/usr/local/share/trnscrb/ui-spec.json" \
+          cp -a dist/extract/opt/ct2/. dist/trnscrb-linux-x86_64/ct2/
+          cp -a dist/extract/usr/lib/swift/linux/. dist/trnscrb-linux-x86_64/swift/
+          cp -a dist/extract/usr/local/share/trnscrb/ui-spec.json \
             dist/trnscrb-linux-x86_64/share/
-          docker rm -f "$CID"
           cd dist
           tar czf trnscrb-linux-x86_64.tar.gz trnscrb-linux-x86_64
           mv trnscrb-linux-x86_64.tar.gz "$GITHUB_WORKSPACE/"
