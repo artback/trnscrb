@@ -33,21 +33,32 @@ struct TrnscrbDaemon {
             TrnscrbLog.shared.info("Daemon: dictation finished, injecting into the focused window")
             _ = LinuxInjector.paste(text)
         }
-        // evdev push-to-talk: hold `linux_ptt_keycode` (an evdev code, KEY_K
-        // is 36) on `linux_ptt_device` (default: first readable event device).
-        if let raw = Settings.get("linux_ptt_keycode")?.string,
-           let code = UInt32(raw.trimmingCharacters(in: .whitespaces)) {
-            let configured = Settings.get("linux_ptt_device")?.string ?? ""
+        // evdev push-to-talk: `linux_ptt_combo` ("ctrl+shift+k") — or the
+        // legacy single-key `linux_ptt_keycode` (raw evdev code) — on
+        // `linux_ptt_device` (default: first readable event device).
+        let configured = Settings.get("linux_ptt_device")?.string ?? ""
+        var combo: (key: UInt32, mods: UInt32)?
+        let comboRaw = Settings.get("linux_ptt_combo")?.string
+            ?? ""
+        if !comboRaw.trimmingCharacters(in: .whitespaces).isEmpty {
+            combo = LinuxPTTMonitor.parseCombo(comboRaw)
+        } else if let raw = Settings.get("linux_ptt_keycode")?.string,
+                  let code = UInt32(raw.trimmingCharacters(in: .whitespaces)) {
+            combo = (code, 0)
+        }
+        if let combo {
             let device: String? = configured.isEmpty
                 ? LinuxPTTMonitor.defaultDevice()
                 : Optional(configured)
             if let device {
-                let ptt = LinuxPTTMonitor(devicePath: device, keyCode: code,
+                let ptt = LinuxPTTMonitor(devicePath: device, keyCode: combo.key,
+                                          modifiers: combo.mods,
                                           onStart: { engine.startDictation() },
                                           onStop: { engine.stopDictation() })
                 if ptt.start() {
                     TrnscrbLog.shared.info(
-                        "Daemon: evdev PTT armed on \(device), keycode \(code)")
+                        "Daemon: evdev PTT armed on \(device), "
+                        + "key \(combo.key) mods 0x\(String(combo.mods, radix: 16))")
                 }
             } else {
                 TrnscrbLog.shared.warning(

@@ -1249,9 +1249,9 @@ private func cmdInstall(_ args: [String]) {
 
     if pttKey.isEmpty {
         print("\n  Push-to-talk: hold a key to dictate, release to paste.")
-        print("  Default: ctrl+alt+f8")
+        print("  Default: ctrl+shift+k")
         if confirm("  Configure PTT key?") {
-            print("  Key combo (e.g. ctrl+alt+f8, empty to skip): ", terminator: "")
+            print("  Key combo (e.g. ctrl+shift+k, empty to skip): ", terminator: "")
             if let key = readLine(), !key.trimmingCharacters(in: .whitespaces).isEmpty {
                 Settings.put("dictation_ptt_key", .string(key))
                 print("  PTT key set.")

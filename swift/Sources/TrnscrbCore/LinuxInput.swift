@@ -22,8 +22,23 @@ private let EV_KEY: UInt16 = 0x01
 /// `/dev/input/event*` (needs the `input` group), and injection goes through
 /// `ydotool` (uinput, works on X11 and wlroots Wayland) or `wtype` (Wayland).
 public final class LinuxPTTMonitor: @unchecked Sendable {
+    /// Modifier bits a trigger may require on top of its key.
+    public static let MOD_CTRL: UInt32  = 1 << 0
+    public static let MOD_SHIFT: UInt32 = 1 << 1
+    public static let MOD_ALT: UInt32   = 1 << 2
+    public static let MOD_SUPER: UInt32 = 1 << 3
+
+    // evdev modifier codes, left and right variants (KEY_LEFTCTRL, ...).
+    private static let modCodes: [(code: UInt16, bit: UInt32)] = [
+        (29, MOD_CTRL), (97, MOD_CTRL),
+        (42, MOD_SHIFT), (54, MOD_SHIFT),
+        (56, MOD_ALT), (108, MOD_ALT),
+        (133, MOD_SUPER), (134, MOD_SUPER),
+    ]
+
     public let devicePath: String
     private let keyCode: UInt32
+    private let mods: UInt32
     private let onStart: () -> Bool
     private let onStop: () -> Void
     private var thread: Thread?
@@ -31,10 +46,11 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
     private var fd: Int32 = -1
 
     /// Linux key codes are evdev codes (KEY_A = 30), not macOS virtual keys.
-    public init(devicePath: String, keyCode: UInt32,
+    public init(devicePath: String, keyCode: UInt32, modifiers: UInt32 = 0,
                 onStart: @escaping () -> Bool, onStop: @escaping () -> Void) {
         self.devicePath = devicePath
         self.keyCode = keyCode
+        self.mods = modifiers
         self.onStart = onStart
         self.onStop = onStop
     }
@@ -55,16 +71,47 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             guard let self else { return }
             var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
             let size = MemoryLayout<InputEvent>.size
+            var pressed: [UInt16: Bool] = [:]
+            var triggerHeld = false
+            let mods = self.mods
+
+            func modsSatisfied() -> Bool {
+                guard mods != 0 else { return true }
+                for entry in LinuxPTTMonitor.modCodes where (mods & entry.bit) != 0
+                    where !pressed[entry.code, default: false] {
+                    return false
+                }
+                return true
+            }
+
             while self.running {
                 let n = read(self.fd, &event, size)
                 if n != size { usleep(5_000); continue }
-                guard event.type == EV_KEY,
-                      UInt32(event.code) == self.keyCode else { continue }
+                guard event.type == EV_KEY else { continue }
+                let code = UInt16(event.code)
+                if let entry = LinuxPTTMonitor.modCodes.first(where: { $0.code == code }),
+                   (mods & entry.bit) != 0 {
+                    let down = event.value != 0
+                    pressed[code] = down
+                    // A required modifier dropped while the trigger is held:
+                    // the combo is no longer down.
+                    if !down, triggerHeld {
+                        triggerHeld = false
+                        self.onStop()
+                    }
+                    continue
+                }
+                guard UInt32(code) == self.keyCode else { continue }
                 if event.value == 1 {
-                    _ = self.onStart()
-                } else if event.value == 0 {
+                    if modsSatisfied() {
+                        triggerHeld = true
+                        _ = self.onStart()
+                    }
+                } else if event.value == 0, triggerHeld {
+                    triggerHeld = false
                     self.onStop()
                 }
+                // value == 2: autorepeat — ignore.
             }
         }
         thread.name = "trnscrb-ptt-linux"
@@ -88,6 +135,63 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             if FileManager.default.isReadableFile(atPath: path) { return path }
         }
         return nil
+    }
+
+    /// Parse a "ctrl+shift+k" style combo into (evdev key code, modifier
+    /// bits). Plain "k" is a bare single-key PTT (legacy behaviour).
+    public static func parseCombo(_ combo: String) -> (key: UInt32, mods: UInt32)? {
+        var mods: UInt32 = 0
+        var key = ""
+        for part in combo.lowercased().split(separator: "+") {
+            switch part.trimmingCharacters(in: .whitespaces) {
+            case "ctrl":            mods |= MOD_CTRL
+            case "shift":           mods |= MOD_SHIFT
+            case "alt", "option":   mods |= MOD_ALT
+            case "super", "meta", "cmd", "win": mods |= MOD_SUPER
+            default: key = part.trimmingCharacters(in: .whitespaces)
+            }
+        }
+        guard !key.isEmpty, let code = evdevKeyCode(name: key) else { return nil }
+        return (UInt32(code), mods)
+    }
+
+    /// evdev key code for a key name: letters, digits, f-keys, common symbols.
+    public static func evdevKeyCode(name: String) -> UInt16? {
+        if name.count == 1, let c = name.first, c.isLetter {
+            return UInt16(29 + c.asciiValue! - 96) // KEY_A = 30
+        }
+        if name.count == 1, let c = name.first, c.isNumber, c != "0" {
+            return UInt16(1 + c.wholeNumberValue!) // KEY_1 = 2
+        }
+        switch name {
+        case "0":                return 11
+        case "f1":  return 1;   case "f2":  return 2;   case "f3":  return 3
+        case "f4":  return 4;   case "f5":  return 5;   case "f6":  return 6
+        case "f7":  return 7;   case "f8":  return 8;   case "f9":  return 9
+        case "f10": return 10
+        case "f11": return 87;  case "f12": return 88
+        case "f13": return 100; case "f14": return 101; case "f15": return 102
+        case "space":             return 57
+        case "enter", "return":   return 28
+        case "tab":               return 15
+        case "escape", "esc":     return 1
+        case "backspace":         return 14
+        case "insert":            return 115
+        case "up":    return 103;  case "down":  return 116
+        case "left":  return 105;  case "right": return 106
+        case "comma", ",":        return 51
+        case "period", ".":       return 52
+        case "semicolon", ";":    return 46
+        case "quote", "'":        return 47
+        case "slash", "/":        return 53
+        case "backslash", "\\":   return 73
+        case "bracketleft", "[":  return 26
+        case "bracketright", "]": return 27
+        case "minus", "-":        return 20
+        case "equal", "=":        return 21
+        case "grave", "`":        return 41
+        default:                  return nil
+        }
     }
 }
 
