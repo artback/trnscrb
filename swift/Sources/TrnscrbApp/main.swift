@@ -141,6 +141,8 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     /// What live typing has already put in the focused field, so the next
     /// hypothesis only types the difference.
     private var liveTyped = ""
+    /// Clipboard contents to put back after a live dictation.
+    private var clipboardBeforeDictation: String?
     private let liveTypeQueue = DispatchQueue(label: "trnscrb.live-type")
     private var signalSources: [DispatchSourceSignal] = []
 
@@ -859,21 +861,15 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
         let current = liveTyped
         guard text != current else { return }
 
-        let common = current.commonPrefix(with: text)
-        let removals = current.count - common.count
-        let addition = String(text.dropFirst(common.count))
-
-        guard removals <= 40 else {
-            liveTyped = current
-            return
+        // Append-only: a hypothesis that revises earlier words is ignored
+        // live and reconciled once on release. Pasting the delta is the only
+        // delivery that lands in every app.
+        guard text.hasPrefix(current) else { return }
+        let addition = String(text.dropFirst(current.count))
+        guard !addition.isEmpty else { return }
+        if TextInjector.paste(addition) {
+            liveTyped = text
         }
-        if removals > 0 {
-            TextInjector.backspace(removals)
-        }
-        if !addition.isEmpty {
-            TextInjector.type(addition)
-        }
-        liveTyped = text
     }
 
     private func ensureTranscriberLoaded() -> Bool {
@@ -1052,6 +1048,7 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                             let liveTyping = Settings.get("live_typing")?.bool ?? true
                             if liveTyping, preset == .message, Paste.isTrusted() {
                                 self.liveTyped = ""
+                                self.clipboardBeforeDictation = TextInjector.clipboardText()
                                 speech.onUpdate = { [weak self] text in
                                     guard let self else { return }
                                     self.liveTypeQueue.async { self.typeDelta(to: text) }
@@ -1196,10 +1193,28 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             _ = self.ensureTranscriberLoaded()
             let live = self.liveSpeech?.finish()
             self.liveSpeech = nil
-            // Type whatever the last hypothesis added, then stop injecting.
+            // Reconcile with the final hypothesis: append what is missing, or
+            // if it revised earlier words, undo the preview and paste once.
             if let live {
                 self.liveTypeQueue.sync { self.typeDelta(to: live) }
+                let typed = self.liveTyped
+                if typed.isEmpty {
+                    // Nothing landed during the press: deliver it now.
+                    self.liveTypeQueue.sync { TextInjector.paste(live) }
+                } else if live != typed {
+                    self.liveTypeQueue.sync {
+                        TextInjector.backspace(min(typed.count, 200))
+                        TextInjector.paste(live)
+                    }
+                }
                 self.liveTyped = ""
+                if let clipboard = self.clipboardBeforeDictation {
+                    let saved = clipboard
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) {
+                        TextInjector.restoreClipboard(saved)
+                    }
+                    self.clipboardBeforeDictation = nil
+                }
             }
             let backend: TranscriberBackend = self.dictationTranscriber.isLoaded
                 ? self.dictationTranscriber : self.transcriber

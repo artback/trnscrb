@@ -1,6 +1,7 @@
 import Foundation
 
 #if os(macOS)
+import AppKit
 import ApplicationServices
 import CoreGraphics
 
@@ -24,6 +25,31 @@ public enum TextInjector {
             guard post(piece) else { return false }
         }
         return true
+    }
+
+    /// Paste `text` via the clipboard and ⌘V.
+    ///
+    /// Synthetic Unicode typing is silently ignored by some apps (Electron and
+    /// terminal-backed inputs among them), while a real paste always lands.
+    @discardableResult
+    public static func paste(_ text: String) -> Bool {
+        guard !text.isEmpty, Paste.isTrusted() else { return false }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        return Paste.sendCommandV()
+    }
+
+    /// The current clipboard string, for restoring after a dictation.
+    public static func clipboardText() -> String? {
+        NSPasteboard.general.string(forType: .string)
+    }
+
+    /// Put `text` back on the clipboard (nil clears it).
+    public static func restoreClipboard(_ text: String?) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if let text { pasteboard.setString(text, forType: .string) }
     }
 
     /// Send ⌫ `count` times — used to undo the revision of a partial result.
