@@ -430,25 +430,174 @@ public enum RecorderError: Error, CustomStringConvertible {
     }
 }
 #else
-/// Linux stub — audio capture is macOS-only.
+/// Linux capture: `parec` (PipeWire) with `arecord` (ALSA) as a fallback.
+///
+/// The macOS recorder taps AVAudioEngine; Linux has no equivalent in
+/// Foundation, so the same contract is met by piping raw 16 kHz mono PCM from
+/// the system recorder into a WAV file while the reader thread tracks energy
+/// for the watcher and attribution.
 import Foundation
-public final class Recorder: @unchecked Sendable {
-    public var isRecording: Bool { false }
-    public var outputPath: URL? { nil }
-    public var energyTimeline: [(frame: Int, energy: Float)] { [] }
 
-    public init(tempDirectory: URL = URL(fileURLWithPath: NSTemporaryDirectory())) {}
-    public func start() throws { throw RecorderError.audioEngineFailure("Recorder not available on Linux") }
-    public func stop() -> URL? { nil }
-    public func snapshot() -> URL? { nil }
-    public func snapshotSince(sampleOffset: Int) -> (url: URL, endSample: Int)? { nil }
-    public var audioTap: ((Any) -> Void)?
+public final class Recorder: @unchecked Sendable {
+    public private(set) var isRecording = false
+    public var outputPath: URL? { _tmpFile }
+    public var energyTimeline: [(frame: Int, energy: Float)] {
+        _lock.lock(); defer { _lock.unlock() }
+        return _timeline
+    }
+
+    /// Raw buffers, for callers that want them (no AVFoundation type here).
+    public var audioTap: ((Data) -> Void)?
+
+    private let _tmpFile: URL
+    private var _handle: FileHandle?
+    private var _process: Process?
+    private var _reader: Thread?
+    private var _frameCount = 0
+    private var _timeline: [(frame: Int, energy: Float)] = []
+    private var _bytesWritten = 0
+    private let _lock = NSLock()
+
+    public init(tempDirectory: URL = URL(fileURLWithPath: NSTemporaryDirectory())) {
+        _tmpFile = tempDirectory
+            .appendingPathComponent("trnscrb-\(UUID().uuidString).wav")
+    }
+
+    public func start() throws {
+        guard !isRecording else { return }
+
+        // Placeholder header; rewritten with real sizes on stop.
+        let header = wavHeader(sampleRate: 16_000, channels: 1, dataBytes: 0)
+        FileManager.default.createFile(atPath: _tmpFile.path, contents: header)
+        guard let handle = FileHandle(forWritingAtPath: _tmpFile.path) else {
+            throw RecorderError.audioEngineFailure("cannot open \(_tmpFile.path)")
+        }
+        handle.seekToEndOfFile()
+        _handle = handle
+
+        guard let (process, pipe) = Self.launchCapture() else {
+            throw RecorderError.audioEngineFailure(
+                "no capture backend: install pipewire (parec) or alsa-utils (arecord)")
+        }
+        _process = process
+        isRecording = true
+
+        let reader = Thread { [weak self] in
+            guard let self else { return }
+            let input = pipe.fileHandleForReading
+            while true {
+                let chunk = input.availableData
+                if chunk.isEmpty { break }
+                self.consume(chunk)
+            }
+        }
+        reader.name = "trnscrb-capture"
+        reader.start()
+        _reader = reader
+    }
+
+    private func consume(_ chunk: Data) {
+        guard !chunk.isEmpty else { return }
+        _lock.lock()
+        _handle?.write(chunk)
+        _bytesWritten += chunk.count
+        let frames = chunk.count / 2
+        var sum = 0.0
+        chunk.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let values = raw.bindMemory(to: Int16.self)
+            for i in 0..<frames {
+                let sample = Double(values[i]) / 32768.0
+                sum += sample * sample
+            }
+        }
+        let energy = Float(frames > 0 ? sum / Double(frames) : 0)
+        _timeline.append((frame: _frameCount, energy: energy))
+        _frameCount += frames
+        _lock.unlock()
+        audioTap?(chunk)
+    }
+
+    public func stop() -> URL? {
+        guard isRecording else { return nil }
+        isRecording = false
+        _process?.terminate()
+        _process?.waitUntilExit()
+        _process = nil
+        _reader = nil
+
+        _lock.lock()
+        _handle?.closeFile()
+        _handle = nil
+        let bytes = _bytesWritten
+        _lock.unlock()
+
+        // Rewrite the header with the true payload size.
+        let header = wavHeader(sampleRate: 16_000, channels: 1, dataBytes: bytes)
+        if let handle = FileHandle(forUpdatingAtPath: _tmpFile.path) {
+            handle.seek(toFileOffset: 0)
+            handle.write(header)
+            handle.closeFile()
+        }
+        return _tmpFile
+    }
+
+    public func snapshot() -> URL? { snapshotSince(sampleOffset: 0)?.url }
+
+    public func snapshotSince(sampleOffset: Int) -> (url: URL, endSample: Int)? {
+        _lock.lock()
+        let frames = _frameCount
+        _lock.unlock()
+        guard frames > sampleOffset else { return nil }
+
+        guard let data = try? Data(contentsOf: _tmpFile) else { return nil }
+        let startByte = 44 + sampleOffset * 2
+        guard data.count > startByte else { return nil }
+        let payload = data.subdata(in: startByte..<data.count)
+        let header = wavHeader(sampleRate: 16_000, channels: 1, dataBytes: payload.count)
+        let snap = _tmpFile.deletingPathExtension()
+            .appendingPathExtension("snap-\(UUID().uuidString.prefix(8)).wav")
+        try? (header + payload).write(to: snap)
+        return (snap, frames)
+    }
+
     public func startSystemAudio() {}
     public func stopSystemAudio() {}
+
+    /// PipeWire first (per-application audio, monitor sources), ALSA second.
+    private static func launchCapture() -> (Process, Pipe)? {
+        let attempts: [(String, [String])] = [
+            ("/usr/bin/parec", ["--format=s16le", "--rate=16000", "--channels=1",
+                                "--latency-msec=100"]),
+            ("/usr/bin/pw-record", ["--format=s16", "--rate=16000", "--channels=1",
+                                    "--raw"]),
+            ("/usr/bin/arecord", ["-q", "-f", "S16_LE", "-r", "16000", "-c", "1",
+                                  "-t", "raw"]),
+        ]
+        for (path, args) in attempts {
+            guard FileManager.default.isExecutableFile(atPath: path) else { continue }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = args
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                return (process, pipe)
+            } catch {
+                continue
+            }
+        }
+        return nil
+    }
 }
 
 public enum RecorderError: Error, CustomStringConvertible {
     case audioEngineFailure(String)
-    public var description: String { "Audio recording not available" }
+    public var description: String {
+        switch self {
+        case .audioEngineFailure(let message): return message
+        }
+    }
 }
 #endif
