@@ -4,7 +4,7 @@ FROM swift:6.0.3 AS build
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      curl unzip ca-certificates pkg-config libgtk-4-dev \
+      curl unzip ca-certificates pkg-config libgtk-4-dev gcc \
  && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /opt/ct2 \
