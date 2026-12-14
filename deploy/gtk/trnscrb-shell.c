@@ -257,6 +257,19 @@ typedef struct {
 
 static LayerShell layer_shell = {0};
 
+/* gdk_display_is_wayland is absent from some distro GTK builds (noble's
+ * container GTK, like the missing monitor symbols above), so probe it the
+ * same way: no symbol means no Wayland backend in this build, and the
+ * plain-window path stands. */
+typedef gboolean (*ls_is_wayland_fn)(GdkDisplay *);
+
+static gboolean display_is_wayland(void) {
+    ls_is_wayland_fn is_wayland =
+        (ls_is_wayland_fn)dlsym(RTLD_DEFAULT, "gdk_display_is_wayland");
+    if (!is_wayland) return FALSE;
+    return is_wayland(gdk_display_get_default());
+}
+
 /* Must run before the HUD window is realized (it is created hidden, so
  * this holds). Returns TRUE when the HUD is now a layer surface. */
 static gboolean init_layer_hud(Shell *shell) {
@@ -484,7 +497,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);
     gtk_widget_set_visible(shell->hud, FALSE);
 
-    if (gdk_display_is_wayland(gdk_display_get_default()))
+    if (display_is_wayland())
         shell->hud_is_layer = init_layer_hud(shell);
 
     shell->client = g_socket_client_new();
