@@ -23,9 +23,21 @@ let ct2LinkerSettings: [LinkerSetting] = [
     .unsafeFlags(["-L\(ct2LibDir)"]),
 ]
 #else
-let ct2Sources = ["ct2_shim.c"]
-let ct2CxxSettings: [CXXSetting] = []
-let ct2LinkerSettings: [LinkerSetting] = []
+// Linux links the same CTranslate2 C++ shim when a runtime is staged
+// (TRNSCRB_CT2_REAL=1 + TRNSCRB_CT2_LIB_DIR); otherwise it builds the stub so
+// plain CI and the server-only image still compile without the wheel.
+let ct2Real = trnscrbEnv["TRNSCRB_CT2_REAL"] == "1"
+let ct2Sources = ct2Real ? ["ct2_shim_real.cpp"] : ["ct2_shim.c"]
+let ct2CxxSettings: [CXXSetting] = ct2Real ? [
+    .headerSearchPath("include"),
+    .headerSearchPath("include/half_float"),
+    .headerSearchPath("include/nlohmann"),
+    .unsafeFlags(["-std=c++17"]),
+] : []
+let ct2LinkerSettings: [LinkerSetting] = ct2Real ? [
+    .linkedLibrary("ctranslate2-f05ccfd2"),
+    .unsafeFlags(["-L\(ct2LibDir)", "-Wl,-rpath,\(ct2LibDir)"]),
+] : []
 #endif
 
 

@@ -2,7 +2,9 @@
 /// trnscrb CLI — full Python CLI parity in Swift.
 /// Replaces the Python `trnscrb` subcommands with Swift implementations.
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import TrnscrbCore
 import TrnscrbCT2
@@ -993,6 +995,10 @@ private func cmdAnnual(_ args: [String]) {
 // MARK: - icons
 
 private func cmdIcons() {
+    #if !os(macOS)
+    print("Menu bar icons are a macOS feature.")
+    return
+    #else
     let iconsDir = StoragePaths.standard.configDir.appendingPathComponent("icons")
     try? FileManager.default.createDirectory(at: iconsDir, withIntermediateDirectories: true)
 
@@ -1018,11 +1024,16 @@ private func cmdIcons() {
         }
     }
     print("Icons generated in \(iconsDir.path)")
+    #endif
 }
 
 // MARK: - mic-status
 
 private func cmdMicStatus() {
+    #if !os(macOS)
+    print("Microphone activity detection is a macOS feature.")
+    return
+    #else
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
     task.arguments = ["-c", "Coremedia", "-n", "+c", "0"]
