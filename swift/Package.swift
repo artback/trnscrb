@@ -94,6 +94,7 @@ let package = Package(
         .executable(name: "trnscrb", targets: ["TrnscrbCli"]),
         .executable(name: "trnscrb-app", targets: ["TrnscrbApp"]),
         .executable(name: "trnscrb-server", targets: ["TrnscrbServer"]),
+        .executable(name: "trnscrb-daemon", targets: ["TrnscrbDaemon"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
@@ -136,6 +137,15 @@ let package = Package(
                 "TrnscrbCore", "TrnscrbCT2", "TrnscrbONNX", "TrnscrbObjC",
             ],
             path: "Sources/TrnscrbCli"
+        ),
+        .executableTarget(
+            name: "TrnscrbDaemon",
+            dependencies: [
+                "TrnscrbCore",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
+            ],
+            path: "Sources/TrnscrbDaemon"
         ),
         .executableTarget(
             name: "TrnscrbServer",
