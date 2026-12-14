@@ -3,6 +3,8 @@ import TrnscrbONNX
 
 /// ONNX-backed VectorIndex using a sentence-transformers embedding model.
 public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
+    /// Whether the encoder and tokenizer loaded (independent of index contents).
+    public let hasModel: Bool
     public let isAvailable: Bool
     private let session: ONNXSession?
     private let tokenizer: BertWordPieceTokenizer?
@@ -43,7 +45,10 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
         let vocabPath = modelsDir.appendingPathComponent("vocab.txt")
 
         do {
-            session = try ONNXSession(modelPath: modelPath.path)
+            // One intra-op thread made a full rebuild take ~9 minutes for
+            // ~4.4k passages; the encoder parallelises well across cores.
+            let threads = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
+            session = try ONNXSession(modelPath: modelPath.path, intraOpThreads: threads)
         } catch {
             session = nil
         }
@@ -65,8 +70,8 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
         }
         self.vectors = loadedVectors
 
-        self.isAvailable = session != nil && tokenizer != nil
-            && !vectors.isEmpty && !meta.isEmpty
+        self.hasModel = session != nil && tokenizer != nil
+        self.isAvailable = hasModel && !vectors.isEmpty && !meta.isEmpty
     }
 
     // MARK: - VectorIndex protocol
@@ -192,16 +197,34 @@ public final class ONNXVectorIndex: VectorIndex, @unchecked Sendable {
             }
         }
 
+        // Embed in batches: the encoder runs a whole batch per graph call, so
+        // this is the difference between one run and N runs over an archive.
         var newVectors: [Float] = []
         if !newPassages.isEmpty {
-            for passage in newPassages {
-                let tokens = tokenizer.encode(passage)
-                do {
-                    let embed = try session.embed(inputIds: tokens.ids, attentionMask: tokens.mask)
-                    newVectors.append(contentsOf: embed)
-                } catch {
-                    // Skip failed embeddings
+            let batchSize = max(
+                1, Int(ProcessInfo.processInfo.environment["TRNSCRB_EMBED_BATCH"] ?? "") ?? 16)
+            let seqLen = BertWordPieceTokenizer.maxLength
+            var start = 0
+            while start < newPassages.count {
+                let end = min(start + batchSize, newPassages.count)
+                var ids: [Int64] = []
+                var mask: [Int32] = []
+                ids.reserveCapacity((end - start) * seqLen)
+                mask.reserveCapacity((end - start) * seqLen)
+                for passage in newPassages[start..<end] {
+                    let tokens = tokenizer.encode(passage)
+                    ids.append(contentsOf: tokens.ids)
+                    mask.append(contentsOf: tokens.mask)
                 }
+                do {
+                    let embedded = try session.embedBatch(
+                        inputIds: ids, attentionMask: mask,
+                        batch: end - start, seqLen: seqLen)
+                    newVectors.append(contentsOf: embedded)
+                } catch {
+                    // Skip a failed batch rather than losing the whole index.
+                }
+                start = end
             }
         }
 

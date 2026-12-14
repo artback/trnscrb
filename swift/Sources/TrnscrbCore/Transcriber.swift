@@ -278,6 +278,34 @@ public final class ONNXSession: @unchecked Sendable {
         return out
     }
 
+    /// Embed `batch` token sequences in one graph run.
+    ///
+    /// Indexing used to call `embed` per passage; the encoder handles a batch
+    /// natively, so one run covers 16 passages instead of 16 runs.
+    @discardableResult
+    public func embedBatch(
+        inputIds: [Int64], attentionMask: [Int32], batch: Int, seqLen: Int
+    ) throws -> [Float] {
+        guard batch > 0, seqLen > 0, inputIds.count == batch * seqLen,
+              attentionMask.count == batch * seqLen else {
+            throw TranscriberError.transcribeFailed("onnxruntime embed: bad batch shape")
+        }
+        var out = [Float](repeating: 0, count: batch * outputDim)
+        let rc: Int32 = inputIds.withUnsafeBufferPointer { ids in
+            attentionMask.withUnsafeBufferPointer { mask in
+                out.withUnsafeMutableBufferPointer { o in
+                    trnscrb_orx_embed(
+                        handle, ids.baseAddress, mask.baseAddress,
+                        Int32(batch), Int32(seqLen), o.baseAddress)
+                }
+            }
+        }
+        guard rc == 0 else {
+            throw TranscriberError.transcribeFailed(Self.lastError ?? "onnxruntime embed failed")
+        }
+        return out
+    }
+
     /// Run the graph with named inputs (the diarization path: waveform in,
     /// segmentation/embedding out). Empty `name` = the model's single input.
     public func run(inputs: [OnnxTensor]) throws -> [OnnxTensor] {

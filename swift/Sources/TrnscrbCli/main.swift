@@ -330,8 +330,11 @@ private func cmdTranscribe(_ args: [String]) {
             wavPath: audioURL.path, sampleRate: 16000, beamSize: beam,
             language: nil, initialPrompt: nil)
 
-        let segments = result.segments.map {
-            TranscriptSegment(start: $0.start, end: $0.end, speaker: nil, text: $0.text)
+        let glossary = glossaryLoad()
+        let segments = result.segments.map { seg in
+            TranscriptSegment(
+                start: seg.start, end: seg.end, speaker: nil,
+                text: glossary.isEmpty ? seg.text : glossaryCorrect(seg.text, entries: glossary))
         }
 
         let startedAt = Date()
@@ -590,8 +593,11 @@ private func cmdRetry() {
                 wavPath: audioFile.path, sampleRate: 16000, beamSize: 5,
                 language: nil, initialPrompt: nil)
 
-            let segments = result.segments.map {
-                TranscriptSegment(start: $0.start, end: $0.end, speaker: nil, text: $0.text)
+            let glossary = glossaryLoad()
+            let segments = result.segments.map { seg in
+                TranscriptSegment(
+                    start: seg.start, end: seg.end, speaker: nil,
+                    text: glossary.isEmpty ? seg.text : glossaryCorrect(seg.text, entries: glossary))
             }
 
             let (stem, startedAt) = Storage.meetingFromFilename(audioFile)
@@ -711,8 +717,11 @@ private func transcribeAndSave(_ wavPath: URL, meetingName: String, startedAt: D
             wavPath: wavPath.path, sampleRate: 16000, beamSize: 5,
             language: nil, initialPrompt: nil)
 
-        let segments = result.segments.map {
-            TranscriptSegment(start: $0.start, end: $0.end, speaker: nil, text: $0.text)
+        let glossary = glossaryLoad()
+        let segments = result.segments.map { seg in
+            TranscriptSegment(
+                start: seg.start, end: seg.end, speaker: nil,
+                text: glossary.isEmpty ? seg.text : glossaryCorrect(seg.text, entries: glossary))
         }
 
         let text = Transcript.formatMeeting(
@@ -792,12 +801,22 @@ private func cmdEnrich(_ args: [String]) {
     let openItems = ActionItems.openItems(ActionItemsContext.standard(paths: .standard))
         .compactMap { $0["text"] }
 
+    let ctx = ActionItemsContext.standard(paths: .standard)
+    let snapshot = ActionItems.openItems(ctx)
+
     do {
         let result = try Enricher.enrichTranscript(text, openItems: openItems.isEmpty ? nil : openItems)
         let path = StoragePaths.standard.notesDir.appendingPathComponent("\(id).txt")
         let combined = result.enrichedTranscript + "\n\n"
             + String(repeating: "=", count: 60) + "\n\n" + result.enrichment
         Storage.saveTranscript(path, combined, paths: .standard)
+
+        // The enrichment says which earlier items this meeting closed and
+        // what it committed to — update the tracker from it.
+        _ = ActionItems.recordMeeting(
+            enrichment: result.enrichment, openSnapshot: snapshot,
+            meetingId: id, meetingTitle: id, noteName: nil,
+            when: ISO8601DateFormatter().string(from: Date()), ctx: ctx)
 
         print(result.enrichment)
         print("\nTranscript updated at \(path.path)")
@@ -1436,7 +1455,9 @@ private func cmdWarmSearch() {
     print("Warming semantic search model…")
     let paths = StoragePaths.standard
     let index = ONNXVectorIndex(cacheDirURL: paths.configDir)
-    guard let index, index.isAvailable else {
+    // A missing encoder and an empty index are different problems: the
+    // encoder needs setup, an empty index just needs building.
+    guard let index, index.hasModel else {
         print("\033[33m  Semantic model not available; search falls back to keyword mode.\033[0m")
         if ONNXSession.lastError != nil {
             print("  ONNX Runtime: \(ONNXSession.lastError!)")
@@ -2355,10 +2376,15 @@ private func cmdGlossary(_ args: [String]) {
         let rest = Array(args.dropFirst())
         cmdGlossaryAdd(rest)
     case "remove":
-        guard let term = args.first(where: { !$0.hasPrefix("-") }) else { err("glossary remove <term>"); return }
+        // dropFirst: args still carries the subcommand itself.
+        guard let term = args.dropFirst().first(where: { !$0.hasPrefix("-") }) else {
+            err("glossary remove <term>"); return
+        }
         cmdGlossaryRemove(term)
     case "train":
-        guard let term = args.first(where: { !$0.hasPrefix("-") }) else { err("glossary train <term>"); return }
+        guard let term = args.dropFirst().first(where: { !$0.hasPrefix("-") }) else {
+            err("glossary train <term>"); return
+        }
         cmdGlossaryTrain(term)
     default:
         err("glossary <list|add|remove|train>")

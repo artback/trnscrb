@@ -195,7 +195,11 @@ public final class Dictation: @unchecked Sendable {
             )
         }
 
-        let plain = plainText(segments: segments)
+        // Canonical spelling for the user's vocabulary before it is pasted.
+        let entries = glossaryLoad(paths: storage)
+        let plain = entries.isEmpty
+            ? plainText(segments: segments)
+            : glossaryCorrect(plainText(segments: segments), entries: entries, paths: storage)
         let duration = segments.last?.end ?? 0
 
         // Build result.

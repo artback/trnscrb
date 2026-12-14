@@ -222,11 +222,17 @@ enum MCPServer {
             guard let text = Storage.readTranscript(id, paths: paths) else {
                 return "Transcript '\(id)' not found."
             }
+            let ctx = ActionItemsContext.standard(paths: paths)
+            let snapshot = ActionItems.openItems(ctx)
             let result = try Enricher.enrichTranscript(text, settings: Settings.load())
             let target = paths.notesDir.appendingPathComponent("\(id).txt")
             let combined = result.enrichedTranscript + "\n\n"
                 + String(repeating: "=", count: 60) + "\n\n" + result.enrichment
             Storage.saveTranscript(target, combined, paths: paths)
+            _ = ActionItems.recordMeeting(
+                enrichment: result.enrichment, openSnapshot: snapshot,
+                meetingId: id, meetingTitle: id, noteName: nil,
+                when: ISO8601DateFormatter().string(from: Date()), ctx: ctx)
             return result.enrichment
 
         case "get_weekly_transcripts":

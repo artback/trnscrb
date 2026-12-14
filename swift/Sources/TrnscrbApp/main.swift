@@ -718,8 +718,13 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                 language: nil,
                 initialPrompt: nil
             )
-            segments = result.segments.map {
-                TranscriptSegment(start: $0.start, end: $0.end, speaker: nil, text: $0.text)
+            let glossary = glossaryLoad(paths: storage)
+            segments = result.segments.map { seg in
+                TranscriptSegment(
+                    start: seg.start, end: seg.end, speaker: nil,
+                    text: glossary.isEmpty
+                        ? seg.text
+                        : glossaryCorrect(seg.text, entries: glossary, paths: storage))
             }
             _ = recordOk(HEALTH_TRANSCRIPTION, detail: "\(segments.count) segments",
                             meeting: meetingName, storage)
@@ -802,6 +807,37 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
 
         logger.info("Transcription complete: \(meetingName) -> \(outPath.lastPathComponent)")
         notify("Trnscrb", "Saved: \(meetingName)", "~/meeting-notes/\(outPath.lastPathComponent)")
+
+        // Auto-summary: the enrichment carries the action items, so the
+        // tracker only learns about a meeting when this runs.
+        if Settings.get("auto_enrich")?.bool == true {
+            let transcriptText = text
+            let title = meetingName
+            let noteId = outPath.deletingPathExtension().lastPathComponent
+            let ctx = ActionItemsContext.standard(paths: storage)
+            let snapshot = ActionItems.openItems(ctx)
+            let when = ISO8601DateFormatter().string(from: startedAt)
+            Thread { [weak self] in
+                guard let self else { return }
+                do {
+                    let result = try Enricher.enrichTranscript(
+                        transcriptText, settings: Settings.load())
+                    let combined = result.enrichedTranscript + "\n\n"
+                        + String(repeating: "=", count: 60) + "\n\n" + result.enrichment
+                    Storage.saveTranscript(outPath, combined, paths: self.storage)
+                    _ = ActionItems.recordMeeting(
+                        enrichment: result.enrichment, openSnapshot: snapshot,
+                        meetingId: noteId, meetingTitle: title, noteName: nil,
+                        when: when, ctx: ctx)
+                    self.logger.info("Auto-enriched \(noteId)")
+                    DispatchQueue.main.async {
+                        self.notify("Trnscrb", "Summary ready: \(title)", "Action items updated")
+                    }
+                } catch {
+                    self.logger.warning("Auto-enrich failed: \(error)")
+                }
+            }.start()
+        }
     }
 
     private func ensureTranscriberLoaded() -> Bool {

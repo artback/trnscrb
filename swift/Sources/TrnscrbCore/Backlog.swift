@@ -203,8 +203,13 @@ public func transcribeFile(
             language: nil,
             initialPrompt: nil
         )
+        let glossary = glossaryLoad(paths: paths)
         segments = result.segments.map { seg in
-            TranscriptSegment(start: seg.start, end: seg.end, speaker: nil, text: seg.text)
+            TranscriptSegment(
+                start: seg.start, end: seg.end, speaker: nil,
+                text: glossary.isEmpty
+                    ? seg.text
+                    : glossaryCorrect(seg.text, entries: glossary, paths: paths))
         }
     } catch {
         throw BacklogError.transcriptionFailed("\(error)")
