@@ -36,6 +36,15 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         (133, MOD_SUPER), (134, MOD_SUPER),
     ]
 
+    /// Codes grouped per modifier bit — a required modifier is satisfied
+    /// when any of its left/right variants is down.
+    private static let modBitGroups: [(bit: UInt32, codes: [UInt16])] = [
+        (MOD_CTRL, [29, 97]),
+        (MOD_SHIFT, [42, 54]),
+        (MOD_ALT, [56, 108]),
+        (MOD_SUPER, [133, 134]),
+    ]
+
     public let devicePath: String
     private let keyCode: UInt32
     private let mods: UInt32
@@ -77,9 +86,10 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
 
             func modsSatisfied() -> Bool {
                 guard mods != 0 else { return true }
-                for entry in LinuxPTTMonitor.modCodes
-                    where (mods & entry.bit) != 0 && !pressed[entry.code, default: false] {
-                    return false
+                for group in LinuxPTTMonitor.modBitGroups where (mods & group.bit) != 0 {
+                    if !group.codes.contains(where: { pressed[$0, default: false] }) {
+                        return false
+                    }
                 }
                 return true
             }
