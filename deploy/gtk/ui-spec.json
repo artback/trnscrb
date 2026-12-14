@@ -1,0 +1,24 @@
+{
+  "hud" : {
+    "background" : "#17171CF0",
+    "borderColor" : "#FFFFFF17",
+    "borderWidth" : 1,
+    "bottomInset" : 120,
+    "cornerRadius" : 20,
+    "dotColor" : "#FF3B30",
+    "fontSize" : 12,
+    "height" : 40,
+    "labelColor" : "#EBEBEB",
+    "width" : 156
+  },
+  "strings" : {
+    "dictation" : "Dictation",
+    "idle" : "Idle",
+    "listening" : "Listening",
+    "recording" : "Recording",
+    "startRecording" : "Start recording",
+    "stopRecording" : "Stop recording",
+    "transcribing" : "Transcribing"
+  },
+  "trayIcon" : "trnscrb.png"
+}

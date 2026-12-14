@@ -33,5 +33,8 @@ COPY --from=build /src/swift/.build/release/trnscrb /usr/local/bin/trnscrb
 COPY --from=build /src/swift/.build/release/trnscrb-daemon /usr/local/bin/trnscrb-daemon
 COPY --from=build /src/swift/.build/release/trnscrb-server /usr/local/bin/trnscrb-server
 COPY --from=build /src/gtk/trnscrb-shell /usr/local/bin/trnscrb-shell
+# The GTK shell's spec fallback: it also reads $XDG_CONFIG_HOME/trnscrb/
+# ui-spec.json, which the daemon writes at startup when missing.
+COPY deploy/gtk/ui-spec.json /usr/local/share/trnscrb/ui-spec.json
 ENV TRNSCRB_CT2_LIB_DIR=/opt/ct2
 ENTRYPOINT ["/usr/local/bin/trnscrb-daemon"]

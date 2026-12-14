@@ -1,4 +1,5 @@
 import AppKit
+import TrnscrbCore
 
 /// The floating "listening" pill shown while a dictation runs.
 ///
@@ -6,22 +7,28 @@ import AppKit
 /// label, and three moving level bars. It never takes focus
 /// (`orderFrontRegardless`) and is rebuilt per dictation, so a stale hidden
 /// window cannot suppress the next one.
+///
+/// Geometry, colours and strings come from `UISpec` — the same contract the
+/// GTK shell renders — so the two platforms cannot drift.
 final class DictationHUD {
     private var window: NSWindow?
     private var bars: WaveformView?
-
-    private let width: CGFloat = 156
-    private let height: CGFloat = 40
-    private let radius: CGFloat = 20
 
     func show() {
         guard window == nil else { return }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
 
+        // Fresh load per dictation: a spec edit applies to the next pill.
+        let spec = UISpec.load()
+        let hud = spec.hud
+        let width = CGFloat(hud.width)
+        let height = CGFloat(hud.height)
+        let radius = CGFloat(hud.cornerRadius)
+
         let visible = screen.visibleFrame
         let origin = NSPoint(
             x: visible.midX - width / 2,
-            y: visible.minY + 120)
+            y: visible.minY + CGFloat(hud.bottomInset))
 
         let win = NSWindow(
             contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
@@ -40,10 +47,13 @@ final class DictationHUD {
         content.wantsLayer = true
         content.layer?.cornerRadius = radius
         content.layer?.masksToBounds = false
+        let bg = UISpec.srgb(hud.background)
         content.layer?.backgroundColor = NSColor(
-            srgbRed: 0.09, green: 0.09, blue: 0.11, alpha: 0.94).cgColor
-        content.layer?.borderWidth = 1
-        content.layer?.borderColor = NSColor.white.withAlphaComponent(0.09).cgColor
+            srgbRed: bg.r, green: bg.g, blue: bg.b, alpha: bg.a).cgColor
+        content.layer?.borderWidth = CGFloat(hud.borderWidth)
+        let border = UISpec.srgb(hud.borderColor)
+        content.layer?.borderColor = NSColor(
+            srgbRed: border.r, green: border.g, blue: border.b, alpha: border.a).cgColor
 
         // Recording dot, pulsing.
         let dotSize: CGFloat = 8
@@ -51,7 +61,9 @@ final class DictationHUD {
             x: 18, y: (height - dotSize) / 2, width: dotSize, height: dotSize))
         dot.wantsLayer = true
         dot.layer?.cornerRadius = dotSize / 2
-        dot.layer?.backgroundColor = NSColor.systemRed.cgColor
+        let dotC = UISpec.srgb(hud.dotColor)
+        dot.layer?.backgroundColor = NSColor(
+            srgbRed: dotC.r, green: dotC.g, blue: dotC.b, alpha: dotC.a).cgColor
         let pulse = CABasicAnimation(keyPath: "opacity")
         pulse.fromValue = 1.0
         pulse.toValue = 0.3
@@ -63,10 +75,11 @@ final class DictationHUD {
         content.addSubview(dot)
 
         // Label.
-        let label = NSTextField(labelWithString: "Listening")
+        let label = NSTextField(labelWithString: spec.strings.listening)
         label.frame = NSRect(x: 34, y: (height - 15) / 2, width: 74, height: 15)
-        label.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        label.textColor = NSColor.white.withAlphaComponent(0.92)
+        label.font = NSFont.systemFont(ofSize: CGFloat(hud.fontSize), weight: .medium)
+        let labelC = UISpec.srgb(hud.labelColor)
+        label.textColor = NSColor(srgbRed: labelC.r, green: labelC.g, blue: labelC.b, alpha: labelC.a)
         label.backgroundColor = .clear
         label.isBordered = false
         content.addSubview(label)

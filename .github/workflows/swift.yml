@@ -61,6 +61,11 @@ jobs:
       - name: Test
         run: swift test
         working-directory: swift
+      - name: UI spec parity
+        # The committed GTK ui-spec.json must equal the in-code UISpec
+        # default and the shell's compiled-in fallbacks — fails when a shell
+        # drifts from the other.
+        run: ./deploy/ui-parity.sh
 
   macos:
     # Self-hosted: the GitHub-hosted macOS pool for this account is empty

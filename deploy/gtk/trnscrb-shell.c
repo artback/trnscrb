@@ -3,8 +3,16 @@
  *
  * It is a thin renderer: the Swift daemon owns the session state machine, and
  * this window speaks newline-delimited JSON to its Unix socket. Colours,
- * geometry and strings come from ~/.config/trnscrb/ui-spec.json, the same file
- * the macOS app renders, so the two shells cannot drift.
+ * geometry and strings come from ui-spec.json, the same contract the macOS
+ * app renders (UISpec in TrnscrbCore), so the two shells cannot drift:
+ * `trnscrb spec --check` fails CI when the committed file diverges, and this
+ * shell reads it at runtime rather than hardcoding a second copy.
+ *
+ * The spec is looked up in this order:
+ *   $XDG_CONFIG_HOME/trnscrb/ui-spec.json   (written by the daemon)
+ *   $HOME/.config/trnscrb/ui-spec.json
+ *   /usr/local/share/trnscrb/ui-spec.json   (shipped in the container image)
+ * Missing values fall back to the UISpec.default values compiled in below.
  *
  * build: cc trnscrb-shell.c -o trnscrb-shell $(pkg-config --cflags --libs gtk4)
  */
@@ -14,6 +22,26 @@
 #include <string.h>
 #include <stdlib.h>
 
+/* UISpec.default fallbacks — kept in sync by deploy/ui-parity.sh, which also
+ * enforces that the committed ui-spec.json equals the Swift in-code default. */
+#define FALLBACK_HUD_WIDTH 156.0
+#define FALLBACK_HUD_HEIGHT 40.0
+#define FALLBACK_HUD_RADIUS 20.0
+#define FALLBACK_BORDER_WIDTH 1.0
+#define FALLBACK_FONT_SIZE 12.0
+#define FALLBACK_BOTTOM_INSET 120.0
+#define FALLBACK_HUD_BG "#17171CF0"
+#define FALLBACK_BORDER_COLOR "#FFFFFF17"
+#define FALLBACK_LABEL_COLOR "#EBEBEB"
+#define FALLBACK_DOT_COLOR "#FF3B30"
+#define FALLBACK_S_LISTENING "Listening"
+#define FALLBACK_S_IDLE "Idle"
+#define FALLBACK_S_RECORDING "Recording"
+#define FALLBACK_S_TRANSCRIBING "Transcribing"
+#define FALLBACK_S_START "Start recording"
+#define FALLBACK_S_STOP "Stop recording"
+#define FALLBACK_S_DICTATION "Dictation"
+
 typedef struct {
     GtkApplication *app;
     GtkWidget *window;
@@ -21,11 +49,29 @@ typedef struct {
     GtkWidget *meeting_label;
     GtkWidget *hud;
     GtkWidget *hud_label;
+    GtkWidget *start_button;
     GSocketClient *client;
     GSocketConnection *connection;
     GDataInputStream *in;
     char socket_path[512];
     char *state;
+    /* Spec values (fall back to the #defines when the file is absent). */
+    double hud_width;
+    double hud_height;
+    double corner_radius;
+    double border_width;
+    double font_size;
+    char *hud_bg;
+    char *border_color;
+    char *label_color;
+    char *dot_color;
+    char *s_listening;
+    char *s_idle;
+    char *s_recording;
+    char *s_transcribing;
+    char *s_start;
+    char *s_stop;
+    char *s_dictation;
 } Shell;
 
 /* Minimal JSON field extraction: the protocol is flat, so a full parser is
@@ -50,6 +96,88 @@ static char *json_field(const char *json, const char *key) {
     return g_strndup(at, (gsize)(end - at));
 }
 
+/* One level of nesting: locate the object whose key is `obj` (the HUD and
+ * Strings objects contain only primitive values, so the first '}' closes
+ * it) and extract `key` from inside it. */
+static char *json_nested_field(const char *json, const char *obj, const char *key) {
+    char pattern[64];
+    snprintf(pattern, sizeof(pattern), "\"%s\"", obj);
+    const char *at = strstr(json, pattern);
+    if (!at) return NULL;
+    at += strlen(pattern);
+    const char *open = strchr(at, '{');
+    if (!open) return NULL;
+    const char *close = strchr(open, '}');
+    if (!close) return NULL;
+    char *slice = g_strndup(open + 1, (gsize)(close - open - 1));
+    char *value = json_field(slice, key);
+    g_free(slice);
+    return value;
+}
+
+static char *read_file(const char *path) {
+    char *contents = NULL;
+    gsize length = 0;
+    if (g_file_get_contents(path, &contents, &length, NULL)) return contents;
+    return NULL;
+}
+
+static char *spec_str(const char *spec, const char *obj, const char *key,
+                      const char *fallback) {
+    if (spec) {
+        char *value = json_nested_field(spec, obj, key);
+        if (value) return value;
+    }
+    return g_strdup(fallback);
+}
+
+static double spec_double(const char *spec, const char *obj, const char *key,
+                          double fallback) {
+    if (!spec) return fallback;
+    char *value = json_nested_field(spec, obj, key);
+    if (!value) return fallback;
+    double number = g_ascii_strtod(value, NULL);
+    g_free(value);
+    return number;
+}
+
+static void load_spec(Shell *shell) {
+    char *config_home = g_strdup(g_getenv("XDG_CONFIG_HOME"));
+    if (config_home[0] == '\0') {
+        g_free(config_home);
+        config_home = g_build_filename(g_get_home_dir(), ".config", NULL);
+    }
+    char *paths[2] = {
+        g_build_filename(config_home, "trnscrb", "ui-spec.json", NULL),
+        g_strdup("/usr/local/share/trnscrb/ui-spec.json"),
+    };
+    g_free(config_home);
+
+    char *spec = NULL;
+    for (int i = 0; i < 2 && !spec; i++) {
+        spec = read_file(paths[i]);
+        g_free(paths[i]);
+    }
+
+    shell->hud_width = spec_double(spec, "hud", "width", FALLBACK_HUD_WIDTH);
+    shell->hud_height = spec_double(spec, "hud", "height", FALLBACK_HUD_HEIGHT);
+    shell->corner_radius = spec_double(spec, "hud", "cornerRadius", FALLBACK_HUD_RADIUS);
+    shell->border_width = spec_double(spec, "hud", "borderWidth", FALLBACK_BORDER_WIDTH);
+    shell->font_size = spec_double(spec, "hud", "fontSize", FALLBACK_FONT_SIZE);
+    shell->hud_bg = spec_str(spec, "hud", "background", FALLBACK_HUD_BG);
+    shell->border_color = spec_str(spec, "hud", "borderColor", FALLBACK_BORDER_COLOR);
+    shell->label_color = spec_str(spec, "hud", "labelColor", FALLBACK_LABEL_COLOR);
+    shell->dot_color = spec_str(spec, "hud", "dotColor", FALLBACK_DOT_COLOR);
+    shell->s_listening = spec_str(spec, "strings", "listening", FALLBACK_S_LISTENING);
+    shell->s_idle = spec_str(spec, "strings", "idle", FALLBACK_S_IDLE);
+    shell->s_recording = spec_str(spec, "strings", "recording", FALLBACK_S_RECORDING);
+    shell->s_transcribing = spec_str(spec, "strings", "transcribing", FALLBACK_S_TRANSCRIBING);
+    shell->s_start = spec_str(spec, "strings", "startRecording", FALLBACK_S_START);
+    shell->s_stop = spec_str(spec, "strings", "stopRecording", FALLBACK_S_STOP);
+    shell->s_dictation = spec_str(spec, "strings", "dictation", FALLBACK_S_DICTATION);
+    g_free(spec);
+}
+
 static void send_command(Shell *shell, const char *json) {
     if (!shell->connection) return;
     GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(shell->connection));
@@ -63,14 +191,18 @@ static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
 
-    const char *human = "Idle";
-    if (strcmp(shell->state, "recording") == 0) human = "Recording";
-    else if (strcmp(shell->state, "dictating") == 0) human = "Listening";
-    else if (strcmp(shell->state, "transcribing") == 0) human = "Transcribing";
+    const char *human = shell->s_idle;
+    if (strcmp(shell->state, "recording") == 0) human = shell->s_recording;
+    else if (strcmp(shell->state, "dictating") == 0) human = shell->s_listening;
+    else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
 
     gtk_label_set_text(GTK_LABEL(shell->state_label), human);
     gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
     if (shell->hud_label) gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
+    if (shell->start_button)
+        gtk_button_set_label(GTK_BUTTON(shell->start_button),
+                             strcmp(shell->state, "recording") == 0 ? shell->s_stop
+                                                                    : shell->s_start);
 }
 
 static gboolean on_incoming(GSocket *socket, GIOCondition condition, gpointer user_data) {
@@ -145,25 +277,40 @@ static void on_dictate(GtkButton *button, gpointer user_data) {
         send_command(shell, "{\"cmd\":\"start_dictation\",\"preset\":\"message\",\"save\":true}");
 }
 
-static void build_css(void) {
-    /* Mirrors UISpec.default: same pill geometry and colours as the macOS HUD. */
-    const char *css =
-        "window { background: #17171C; color: #EBEBEB; }"
-        "label { color: #EBEBEB; font-family: 'Inter', sans-serif; }"
-        ".hud { background: rgba(23,23,28,0.94); border-radius: 20px;"
-        "       border: 1px solid rgba(255,255,255,0.09); padding: 10px 18px; }"
-        ".dot { color: #FF3B30; font-size: 20px; }";
+/* CSS generated from the spec values the shell already loaded — the HUD pill
+ * keeps the macOS geometry and colours without a second hardcoded copy. */
+static void build_css(Shell *shell) {
+    /* GTK CSS takes #RRGGBBAA directly; the window wants the solid base
+     * colour (strip the alpha digit) so it does not render translucent. */
+    char *window_bg = g_strndup(shell->hud_bg, 7);
+    char *css = g_strdup_printf(
+        "window { background: %s; color: %s; }"
+        "label { color: %s; font-family: 'Inter', sans-serif; }"
+        ".hud { background: %s; border-radius: %.0fpx;"
+        "       border: %.0fpx solid %s; padding: 10px 18px; }"
+        ".hud label { font-size: %.0fpx; }"
+        ".dot { color: %s; font-size: 1.6em; }",
+        window_bg, shell->label_color,
+        shell->label_color,
+        shell->hud_bg, shell->corner_radius,
+        shell->border_width, shell->border_color,
+        shell->font_size,
+        shell->dot_color);
+    g_free(window_bg);
+
     GtkCssProvider *provider = gtk_css_provider_new();
     gtk_css_provider_load_from_data(provider, css, -1);
     gtk_style_context_add_provider_for_display(
         gdk_display_get_default(), GTK_STYLE_PROVIDER(provider),
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
+    g_free(css);
 }
 
 static void on_activate(GtkApplication *app, gpointer user_data) {
     Shell *shell = user_data;
-    build_css();
+    load_spec(shell);
+    build_css(shell);
 
     shell->window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(shell->window), "Trnscrb");
@@ -176,7 +323,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_widget_set_margin_end(box, 16);
     gtk_window_set_child(GTK_WINDOW(shell->window), box);
 
-    shell->state_label = gtk_label_new("Idle");
+    shell->state_label = gtk_label_new(shell->s_idle);
     gtk_widget_add_css_class(shell->state_label, "state");
     gtk_box_append(GTK_BOX(box), shell->state_label);
 
@@ -184,11 +331,11 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(box), shell->meeting_label);
 
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *start = gtk_button_new_with_label("Start recording");
-    GtkWidget *dictate = gtk_button_new_with_label("Dictation");
-    g_signal_connect(start, "clicked", G_CALLBACK(on_start), shell);
+    shell->start_button = gtk_button_new_with_label(shell->s_start);
+    GtkWidget *dictate = gtk_button_new_with_label(shell->s_dictation);
+    g_signal_connect(shell->start_button, "clicked", G_CALLBACK(on_start), shell);
     g_signal_connect(dictate, "clicked", G_CALLBACK(on_dictate), shell);
-    gtk_box_append(GTK_BOX(row), start);
+    gtk_box_append(GTK_BOX(row), shell->start_button);
     gtk_box_append(GTK_BOX(row), dictate);
     gtk_box_append(GTK_BOX(box), row);
 
@@ -196,12 +343,13 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     shell->hud = gtk_window_new();
     gtk_window_set_decorated(GTK_WINDOW(shell->hud), FALSE);
     gtk_window_set_transient_for(GTK_WINDOW(shell->hud), GTK_WINDOW(shell->window));
-    gtk_window_set_default_size(GTK_WINDOW(shell->hud), 156, 40);
+    gtk_window_set_default_size(GTK_WINDOW(shell->hud),
+                                (int)shell->hud_width, (int)shell->hud_height);
     GtkWidget *hud_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_add_css_class(hud_box, "hud");
-    GtkWidget *dot = gtk_label_new("●");
+    GtkWidget *dot = gtk_label_new("\xE2\x97\x8F");
     gtk_widget_add_css_class(dot, "dot");
-    shell->hud_label = gtk_label_new("Listening");
+    shell->hud_label = gtk_label_new(shell->s_listening);
     gtk_box_append(GTK_BOX(hud_box), dot);
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);
     gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);

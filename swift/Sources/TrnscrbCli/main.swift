@@ -16,7 +16,7 @@ let TrnscrbCliVersion = VERSION
 
 // MARK: - Helpers
 
-private func err(_ msg: String, exitCode: Int32 = 1) {
+private func err(_ msg: String, exitCode: Int32 = 1) -> Never {
     FileHandle.standardError.write("error: \(msg)\n".data(using: .utf8) ?? Data())
     exit(exitCode)
 }
@@ -97,6 +97,7 @@ System:
   remote <sub>          Remote server operations
   server                Start MCP server (OpenCode)
   serve                 Start network server
+  spec                  UI spec: print, write, or parity-check the shell contract
   help                  Show this help
   --version             Show version
 """
@@ -157,6 +158,7 @@ func main() {
     case "toggle":         cmdToggle()
     case "glossary":       cmdGlossary(rest)
     case "ptt":            cmdPtt(rest)
+    case "spec":           cmdSpec(rest)
     case "help":           print(usage)
     case "--version":      print("trnscrb \(VERSION)")
     default:
@@ -2667,6 +2669,80 @@ private func cmdPttCheck() {
     }
     print("\(verdict.0 == "PASS" ? "✓" : "✗") \(verdict.0) — \(verdict.1)")
     exit(verdict.0 == "PASS" ? 0 : 1)
+}
+
+// MARK: - spec
+
+/// The UI spec is the visual contract both shells render. `spec` is the
+/// parity anchor: it prints the canonical JSON (what the shells read), can
+/// refresh the on-disk copy, and can assert a committed file still matches
+/// the in-code default so a shell cannot drift from the other.
+private func cmdSpec(_ args: [String]) {
+    var write = false
+    var asDefault = false
+    var checkPath: String?
+
+    for arg in args {
+        if arg == "--check" { continue } // its path is handled after the loop
+        switch arg {
+        case "--write":
+            write = true
+        case "--default":
+            asDefault = true
+        case let a where a.hasPrefix("--check="):
+            checkPath = String(a.dropFirst("--check=".count))
+        default:
+            if checkPath == nil {
+                checkPath = arg
+            } else {
+                err("Unknown spec option '\(arg)'. Usage: trnscrb spec [--write|--default|--check <file>]")
+            }
+        }
+    }
+    // `--check <file>`: the bare positional after the flag.
+    if checkPath == nil, let idx = args.firstIndex(of: "--check"), idx + 1 < args.count {
+        checkPath = args[idx + 1]
+    }
+
+    if let checkPath {
+        let current: String
+        do {
+            current = try String(contentsOfFile: checkPath, encoding: .utf8)
+        } catch {
+            err("Cannot read \(checkPath): \(error.localizedDescription)")
+        }
+        // Compare semantically: decode the file and equate against the in-code
+        // default, so key order and whitespace differences don't false-positive.
+        guard let fileData = current.data(using: .utf8),
+              let fileSpec = try? JSONDecoder().decode(UISpec.self, from: fileData) else {
+            err("\(checkPath) is not a valid ui-spec.json")
+        }
+        if fileSpec == UISpec.default {
+            print("ok: \(checkPath) matches the in-code UISpec.default")
+            exit(0)
+        } else {
+            printErr("drift: \(checkPath) differs from the in-code UISpec.default")
+            printErr("  regenerate with: trnscrb spec --write  (then re-run this check)")
+            exit(1)
+        }
+    }
+
+    if write {
+        // Explicit regeneration: overwrite. (The daemon's writeIfMissing
+        // keeps a user-customised spec in place.)
+        let url = StoragePaths.standard.configDir.appendingPathComponent("ui-spec.json")
+        try? FileManager.default.createDirectory(
+            at: StoragePaths.standard.configDir, withIntermediateDirectories: true)
+        do {
+            try UISpec.default.json.write(to: url, atomically: true, encoding: .utf8)
+            print("wrote \(url.path)")
+        } catch {
+            err("ui-spec write: \(error.localizedDescription)")
+        }
+        return
+    }
+
+    print(asDefault ? UISpec.default.json : UISpec.load().json)
 }
 
 // MARK: - Entry point
