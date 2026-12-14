@@ -239,24 +239,32 @@ static void apply_state(Shell *shell, const char *state) {
 
 static gboolean on_incoming(GSocket *socket, GIOCondition condition, gpointer user_data) {
     Shell *shell = user_data;
-    GError *error = NULL;
-    char *line = g_data_input_stream_read_line(shell->in, NULL, NULL, &error);
-    if (!line) {
-        if (error) g_error_free(error);
-        return G_SOURCE_REMOVE;
-    }
+    /* The daemon coalesces lines per packet (the subscribe ack and the
+     * status reply arrive together), so read until the non-blocking stream
+     * reports would-block; stopping after one line drops the rest. */
+    for (;;) {
+        GError *error = NULL;
+        char *line = g_data_input_stream_read_line(shell->in, NULL, NULL, &error);
+        if (!line) {
+            gboolean would_block = error != NULL
+                && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK);
+            if (error) g_error_free(error);
+            if (would_block) break;
+            return G_SOURCE_REMOVE;  // EOF or a real error: the connection is gone
+        }
 
-    char *state = json_field(line, "state");
-    if (state) {
-        apply_state(shell, state);
-        g_free(state);
+        char *state = json_field(line, "state");
+        if (state) {
+            apply_state(shell, state);
+            g_free(state);
+        }
+        char *meeting = json_field(line, "meeting");
+        if (meeting) {
+            gtk_label_set_text(GTK_LABEL(shell->meeting_label), meeting);
+            g_free(meeting);
+        }
+        g_free(line);
     }
-    char *meeting = json_field(line, "meeting");
-    if (meeting) {
-        gtk_label_set_text(GTK_LABEL(shell->meeting_label), meeting);
-        g_free(meeting);
-    }
-    g_free(line);
     return G_SOURCE_CONTINUE;
 }
 
@@ -274,6 +282,11 @@ static void connect_daemon(Shell *shell) {
                                                 NULL, &error);
     g_object_unref(address);
     if (!shell->connection) {
+        /* The only observable symptom of a dead daemon is a window that
+         * never leaves "Idle"; log the cause, since a launcher's stderr
+         * is the only place it will ever show up. */
+        fprintf(stderr, "trnscrb-shell: daemon connect failed (%s): %s\n",
+                shell->socket_path, error ? error->message : "unknown");
         gtk_label_set_text(GTK_LABEL(shell->state_label), "Daemon not running");
         if (error) g_error_free(error);
         return;
@@ -382,8 +395,10 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     /* HUD: the same pill the macOS app draws, centred at the bottom.
      * The title is the compositor rule hook: Hyprland cannot position
      * Wayland windows for us, so the desktop config (windowrule on
-     * class + this title) floats it and pins it bottom-centre. */
-    shell->hud = gtk_window_new();
+     * class + this title) floats it and pins it bottom-centre. It is an
+     * application window (not a bare gtk_window_new) so its Wayland class
+     * is the app id, which the compositor rule matches. */
+    shell->hud = gtk_application_window_new(shell->app);
     gtk_window_set_title(GTK_WINDOW(shell->hud), "trnscrb-hud");
     gtk_window_set_decorated(GTK_WINDOW(shell->hud), FALSE);
     gtk_window_set_transient_for(GTK_WINDOW(shell->hud), GTK_WINDOW(shell->window));

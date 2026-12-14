@@ -60,12 +60,24 @@ struct TrnscrbDaemon {
         try? FileManager.default.removeItem(atPath: socketPath)
 
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
-        let handler = DaemonHandler(engine: engine, socketPath: socketPath)
+        let subscribers = Subscribers()
+        // Broadcast to every subscribed connection: the shell, the CLI and
+        // the MCP server may hold connections at the same time, and a
+        // per-connection handler cannot see the others' state.
+        engine.onStateChange = { state in
+            subscribers.forEachSubscribed { $0.sendState(state) }
+        }
 
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
-                channel.pipeline.addHandler(handler)
+                // One fresh handler per connection: a NIO handler belongs to
+                // exactly one pipeline, so a shared instance would be
+                // re-parented to whichever client connected last, silently
+                // deafening the earlier ones.
+                channel.pipeline.addHandler(
+                    DaemonHandler(engine: engine, socketPath: socketPath,
+                                  subscribers: subscribers))
             }
 
         let channel = try bootstrap.bind(
@@ -86,6 +98,42 @@ struct TrnscrbDaemon {
     }
 }
 
+/// Lock-protected registry of connected client handlers. Registration runs on
+/// the event loop; `forEachSubscribed` runs on the engine's queue, so both
+/// sides take the lock. Writes to client channels are thread-safe in NIO.
+final class Subscribers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handlers: [DaemonHandler] = []
+    private var subscribed: Set<ObjectIdentifier> = []
+
+    func add(_ handler: DaemonHandler) {
+        lock.lock()
+        handlers.append(handler)
+        lock.unlock()
+    }
+
+    func remove(_ handler: DaemonHandler) {
+        lock.lock()
+        let id = ObjectIdentifier(handler)
+        handlers.removeAll { $0 === handler }
+        subscribed.remove(id)
+        lock.unlock()
+    }
+
+    func markSubscribed(_ handler: DaemonHandler) {
+        lock.lock()
+        subscribed.insert(ObjectIdentifier(handler))
+        lock.unlock()
+    }
+
+    func forEachSubscribed(_ body: (DaemonHandler) -> Void) {
+        lock.lock()
+        let snapshot = handlers.filter { subscribed.contains(ObjectIdentifier($0)) }
+        lock.unlock()
+        for handler in snapshot { body(handler) }
+    }
+}
+
 /// One handler per connection: line-delimited JSON in, JSON out.
 final class DaemonHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = ByteBuffer
@@ -93,16 +141,13 @@ final class DaemonHandler: ChannelInboundHandler, @unchecked Sendable {
 
     private let engine: SessionEngine
     private let socketPath: String
+    private let subscribers: Subscribers
     private var buffer = ByteBufferAllocator().buffer(capacity: 4096)
-    private var subscribed = false
 
-    init(engine: SessionEngine, socketPath: String) {
+    init(engine: SessionEngine, socketPath: String, subscribers: Subscribers) {
         self.engine = engine
         self.socketPath = socketPath
-        engine.onStateChange = { [weak self] state in
-            guard let self, self.subscribed else { return }
-            self.send(["event": "state", "state": state.rawValue])
-        }
+        self.subscribers = subscribers
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -155,7 +200,7 @@ final class DaemonHandler: ChannelInboundHandler, @unchecked Sendable {
             send(["ok": true])
 
         case "subscribe":
-            subscribed = true
+            subscribers.markSubscribed(self)
             send(["ok": true, "result": ["subscribed": true]])
 
         case "shutdown":
@@ -178,10 +223,20 @@ final class DaemonHandler: ChannelInboundHandler, @unchecked Sendable {
         channel.writeAndFlush(NIOAny(out), promise: nil)
     }
 
+    func sendState(_ state: SessionState) {
+        send(["event": "state", "state": state.rawValue])
+    }
+
     private var _channel: Channel?
 
     func channelActive(context: ChannelHandlerContext) {
         _channel = context.channel
+        subscribers.add(self)
         context.fireChannelActive()
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        subscribers.remove(self)
+        context.fireChannelInactive()
     }
 }
