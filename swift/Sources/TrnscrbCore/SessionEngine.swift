@@ -182,9 +182,13 @@ public final class SessionEngine: @unchecked Sendable {
             defer { self.setState(.idle) }
             let result = Dictation.finish(
                 preset: preset, startedAt: started, audioPath: audio,
-                transcriber: self.backend(), storage: self.paths, saveNote: save)
+                transcriber: self.backend(forDictation: true), storage: self.paths, saveNote: save)
             if result.plain.isEmpty {
-                TrnscrbLog.shared.info("Engine: dictation produced no text")
+                if self.transcriber.isLoaded {
+                    TrnscrbLog.shared.info("Engine: dictation produced no text")
+                } else {
+                    TrnscrbLog.shared.error("Engine: dictation produced no text (no ASR model loaded)")
+                }
             } else {
                 self.notifier.notify(title: "Dictation", body: result.plain)
                 self.onDictationResult?(result.plain)
@@ -211,11 +215,36 @@ public final class SessionEngine: @unchecked Sendable {
 
     // MARK: - Internals
 
-    private func backend() -> TranscriberBackend {
-        if !transcriber.isLoaded {
-            let size = Settings.get("model_size")?.string ?? "small"
-            if let dir = ModelBootstrap.resolveWhisperModelDir(size: size, paths) {
-                try? transcriber.load(modelPath: dir.path, device: "cpu")
+    private func backend(forDictation: Bool = false) -> TranscriberBackend {
+        // Dictation prefers the dedicated `dictation_model_size` (macOS
+        // preloads `tiny` for near-instant text); meetings keep
+        // `model_size`. A missing dictation model is downloaded, then the
+        // meeting model is the fallback; a meeting only falls back to
+        // whatever is already loaded.
+        let meeting = Settings.get("model_size")?.string ?? "small"
+        let sizes: [String]
+        if forDictation,
+           let dictation = Settings.get("dictation_model_size")?.string,
+           !dictation.isEmpty, dictation != meeting {
+            sizes = [dictation, meeting]
+        } else {
+            sizes = [meeting]
+        }
+        for (i, size) in sizes.enumerated() {
+            var dir = ModelBootstrap.resolveWhisperModelDir(size: size, paths)
+            if dir == nil, forDictation, i == 0 {
+                TrnscrbLog.shared.info("Engine: dictation model \(size) missing, downloading …")
+                dir = try? ModelBootstrap.downloadWhisperModel(
+                    size: size, paths, token: Settings.readHFToken())
+            }
+            guard let dir else { continue }
+            guard transcriber.loadedModel != dir.path else { break }
+            transcriber.unload()
+            do {
+                try transcriber.load(modelPath: dir.path, device: "cpu")
+                break
+            } catch {
+                TrnscrbLog.shared.warning("Engine: could not load \(size): \(error)")
             }
         }
         return transcriber
