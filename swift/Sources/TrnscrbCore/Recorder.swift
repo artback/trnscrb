@@ -467,7 +467,7 @@ public final class Recorder: @unchecked Sendable {
         guard !isRecording else { return }
 
         // Placeholder header; rewritten with real sizes on stop.
-        let header = wavHeader(sampleRate: 16_000, channels: 1, dataBytes: 0)
+        let header = wavHeader(sampleRate: 16_000, channels: 1, data_size: 0)
         FileManager.default.createFile(atPath: _tmpFile.path, contents: header)
         guard let handle = FileHandle(forWritingAtPath: _tmpFile.path) else {
             throw RecorderError.audioEngineFailure("cannot open \(_tmpFile.path)")
@@ -532,7 +532,7 @@ public final class Recorder: @unchecked Sendable {
         _lock.unlock()
 
         // Rewrite the header with the true payload size.
-        let header = wavHeader(sampleRate: 16_000, channels: 1, dataBytes: bytes)
+        let header = wavHeader(sampleRate: 16_000, channels: 1, data_size: bytes)
         if let handle = FileHandle(forUpdatingAtPath: _tmpFile.path) {
             handle.seek(toFileOffset: 0)
             handle.write(header)
@@ -553,7 +553,7 @@ public final class Recorder: @unchecked Sendable {
         let startByte = 44 + sampleOffset * 2
         guard data.count > startByte else { return nil }
         let payload = data.subdata(in: startByte..<data.count)
-        let header = wavHeader(sampleRate: 16_000, channels: 1, dataBytes: payload.count)
+        let header = wavHeader(sampleRate: 16_000, channels: 1, data_size: payload.count)
         let snap = _tmpFile.deletingPathExtension()
             .appendingPathExtension("snap-\(UUID().uuidString.prefix(8)).wav")
         try? (header + payload).write(to: snap)
