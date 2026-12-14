@@ -1197,6 +1197,49 @@ private func runningTrnscrbPid() -> Int32? {
     return nil
 }
 
+
+/// Re-sign `app` with the local identity when its signature is ad-hoc.
+private func resignIfAdHoc(_ app: URL) {
+    let home = NSHomeDirectory()
+    let keychain = "\(home)/Library/Keychains/trnscrb-signing.keychain-db"
+    let passFile = "\(home)/.config/trnscrb/signing-keychain-pass"
+    let entitlements = "\(home)/Code/trnscrb/swift/entitlements.plist"
+    guard FileManager.default.fileExists(atPath: keychain),
+          FileManager.default.fileExists(atPath: passFile) else { return }
+
+    func run(_ tool: String, _ args: [String]) -> (Int32, String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do { try process.run() } catch { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    }
+
+    let (_, requirement) = run("/usr/bin/codesign", ["-d", "-r-", app.path])
+    guard requirement.contains("cdhash") else { return }
+
+    let (_, pass) = run("/bin/cat", [passFile])
+    _ = run("/usr/bin/security",
+            ["unlock-keychain", "-p", pass.trimmingCharacters(in: .newlines), keychain])
+    var args = ["--force", "--keychain", keychain, "--sign", "Trnscrb Local"]
+    if FileManager.default.fileExists(atPath: entitlements) {
+        args.append(contentsOf: ["--entitlements", entitlements])
+    }
+    args.append(app.path)
+    let (status, output) = run("/usr/bin/codesign", args)
+    if status == 0 {
+        print("  Re-signed \(app.lastPathComponent) with the local identity "
+            + "(privacy grants keep working).")
+    } else {
+        print("  ⚠ Could not re-sign the app: \(output.prefix(120))")
+    }
+}
+
 private func cmdStart() {
     // Homebrew keeps the app one level down (Cellar/trnscrb/<version>/) with
     // a stable `opt` link; the old code looked directly in Cellar/trnscrb/ and
@@ -1248,6 +1291,11 @@ private func cmdStart() {
         print("Trnscrb is already running (pid \(pid)).")
         return
     }
+
+    // Homebrew builds run sandboxed and fall back to an ad-hoc signature,
+    // which makes macOS forget the app's privacy grants. Re-sign with the
+    // local identity here so `trnscrb start` repairs that after an upgrade.
+    resignIfAdHoc(app)
 
     let open = Process()
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
