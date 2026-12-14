@@ -379,8 +379,12 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(row), dictate);
     gtk_box_append(GTK_BOX(box), row);
 
-    /* HUD: the same pill the macOS app draws, centred at the bottom. */
+    /* HUD: the same pill the macOS app draws, centred at the bottom.
+     * The title is the compositor rule hook: Hyprland cannot position
+     * Wayland windows for us, so the desktop config (windowrule on
+     * class + this title) floats it and pins it bottom-centre. */
     shell->hud = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(shell->hud), "trnscrb-hud");
     gtk_window_set_decorated(GTK_WINDOW(shell->hud), FALSE);
     gtk_window_set_transient_for(GTK_WINDOW(shell->hud), GTK_WINDOW(shell->window));
     gtk_window_set_default_size(GTK_WINDOW(shell->hud),
