@@ -57,6 +57,7 @@ typedef struct {
     char socket_path[512];
     char *state;
     /* Spec values (fall back to the #defines when the file is absent). */
+    gboolean hud_is_layer;
     double hud_width;
     double hud_height;
     double corner_radius;
@@ -189,11 +190,13 @@ static void send_command(Shell *shell, const char *json) {
     g_free(line);
 }
 
-/* Some distro GTK builds (the Ubuntu noble container's 4.14.5, for example)
- * omit the monitor-enumeration and window-positioning symbols, while other
- * (Arch's 4.24) have them. Probe at runtime: when present, park the HUD
- * bottom-centre like the macOS pill; when absent, let the compositor place
- * it. dlsym keeps the references out of the link line, so the same binary
+/* Fallback for non-layer HUDs (X11, or a Wayland compositor without the
+ * layer-shell protocol): park the pill bottom-centre of the primary monitor
+ * like the macOS app. Some distro GTK builds (the Ubuntu noble container's
+ * 4.14.5, for example) omit the monitor-enumeration and window-positioning
+ * symbols, while others (Arch's 4.24) have them. Probe at runtime: when
+ * present, position; when absent, let the compositor place the window.
+ * dlsym keeps the references out of the link line, so the same binary
  * compiles against either GTK. */
 typedef void (*hud_move_fn)(GtkWidget *, int, int);
 typedef void *(*hud_primary_fn)(gpointer);
@@ -218,6 +221,69 @@ static void position_hud(Shell *shell) {
                y + h - (int)shell->hud_height - (int)shell->bottom_inset);
 }
 
+/* Layer Shell (Wayland only). When the compositor speaks
+ * zwlr_layer_shell_v1 the HUD becomes a TOP-layer surface anchored to the
+ * bottom edge: the compositor centres it horizontally and the margin pushes
+ * it up by bottomInset — the same geometry the macOS pill draws, with no
+ * per-compositor config. Multi-display: the monitor is left to the
+ * compositor (NULL), which places the surface on the output the user is
+ * working on — Hyprland uses the last-focused monitor, wlroots the focused
+ * one — mirroring macOS's NSScreen.main.
+ *
+ * The library is dlopened rather than linked so an X11 session without it
+ * still runs the shell; the plain-window fallback above covers the
+ * no-layer-shell case on Wayland too. */
+typedef void (*ls_init_fn)(GtkWindow *);
+typedef void (*ls_ns_fn)(GtkWindow *, const char *);
+typedef void (*ls_layer_fn)(GtkWindow *, int);
+typedef void (*ls_anchor_fn)(GtkWindow *, int, gboolean);
+typedef void (*ls_margin_fn)(GtkWindow *, int, int);
+typedef gboolean (*ls_supported_fn)(void);
+
+/* gtk4-layer-shell enum values (stable in the library's public ABI):
+ * layers BACKGROUND=0 BOTTOM=1 TOP=2 OVERLAY=3; edges LEFT=0 RIGHT=1
+ * TOP=2 BOTTOM=3. */
+#define LS_LAYER_TOP 2
+#define LS_EDGE_BOTTOM 3
+
+typedef struct {
+    ls_init_fn init;
+    ls_ns_fn set_namespace;
+    ls_layer_fn set_layer;
+    ls_anchor_fn set_anchor;
+    ls_margin_fn set_margin;
+    ls_supported_fn is_supported;
+} LayerShell;
+
+static LayerShell layer_shell = {0};
+
+/* Must run before the HUD window is realized (it is created hidden, so
+ * this holds). Returns TRUE when the HUD is now a layer surface. */
+static gboolean init_layer_hud(Shell *shell) {
+    void *handle = dlopen("libgtk4-layer-shell.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!handle) handle = dlopen("libgtk4-layer-shell.so", RTLD_NOW | RTLD_LOCAL);
+    if (!handle) return FALSE;
+
+    layer_shell.init = (ls_init_fn)dlsym(handle, "gtk_layer_init_for_window");
+    layer_shell.set_namespace = (ls_ns_fn)dlsym(handle, "gtk_layer_set_namespace");
+    layer_shell.set_layer = (ls_layer_fn)dlsym(handle, "gtk_layer_set_layer");
+    layer_shell.set_anchor = (ls_anchor_fn)dlsym(handle, "gtk_layer_set_anchor");
+    layer_shell.set_margin = (ls_margin_fn)dlsym(handle, "gtk_layer_set_margin");
+    layer_shell.is_supported = (ls_supported_fn)dlsym(handle, "gtk_layer_is_supported");
+    if (!layer_shell.init || !layer_shell.is_supported) return FALSE;
+    if (!layer_shell.is_supported()) return FALSE;
+
+    layer_shell.init(GTK_WINDOW(shell->hud));
+    if (layer_shell.set_namespace)
+        layer_shell.set_namespace(GTK_WINDOW(shell->hud), "trnscrb-hud");
+    if (layer_shell.set_layer)
+        layer_shell.set_layer(GTK_WINDOW(shell->hud), LS_LAYER_TOP);
+    layer_shell.set_anchor(GTK_WINDOW(shell->hud), LS_EDGE_BOTTOM, TRUE);
+    layer_shell.set_margin(GTK_WINDOW(shell->hud), LS_EDGE_BOTTOM,
+                           (int)shell->bottom_inset);
+    return TRUE;
+}
+
 static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
@@ -228,7 +294,8 @@ static void apply_state(Shell *shell, const char *state) {
     else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
 
     gtk_label_set_text(GTK_LABEL(shell->state_label), human);
-    if (strcmp(shell->state, "dictating") == 0) position_hud(shell);
+    if (strcmp(shell->state, "dictating") == 0 && !shell->hud_is_layer)
+        position_hud(shell);
     gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
     if (shell->hud_label) gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
     if (shell->start_button)
@@ -393,11 +460,14 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(box), row);
 
     /* HUD: the same pill the macOS app draws, centred at the bottom.
-     * The title is the compositor rule hook: Hyprland cannot position
-     * Wayland windows for us, so the desktop config (windowrule on
-     * class + this title) floats it and pins it bottom-centre. It is an
-     * application window (not a bare gtk_window_new) so its Wayland class
-     * is the app id, which the compositor rule matches. */
+     * Preferred path: a layer-shell surface (init_layer_hud), which the
+     * compositor places bottom-centre of the active monitor with no
+     * config. Fallback: a plain window whose title is a compositor rule
+     * hook — Hyprland cannot position Wayland windows for us, so the
+     * desktop config (windowrule on class + this title) floats it and
+     * pins it bottom-centre. It is an application window (not a bare
+     * gtk_window_new) so its Wayland class is the app id, which the
+     * compositor rule matches. */
     shell->hud = gtk_application_window_new(shell->app);
     gtk_window_set_title(GTK_WINDOW(shell->hud), "trnscrb-hud");
     gtk_window_set_decorated(GTK_WINDOW(shell->hud), FALSE);
@@ -413,6 +483,9 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);
     gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);
     gtk_widget_set_visible(shell->hud, FALSE);
+
+    if (gdk_display_is_wayland(gdk_display_get_default()))
+        shell->hud_is_layer = init_layer_hud(shell);
 
     shell->client = g_socket_client_new();
     connect_daemon(shell);
