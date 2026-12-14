@@ -35,6 +35,10 @@ COPY --from=build /src/swift/.build/release/trnscrb-server /usr/local/bin/trnscr
 COPY --from=build /src/gtk/trnscrb-shell /usr/local/bin/trnscrb-shell
 # The GTK shell's spec fallback: it also reads $XDG_CONFIG_HOME/trnscrb/
 # ui-spec.json, which the daemon writes at startup when missing.
+# The shell dlopens libgtk4-layer-shell at runtime for the HUD pill: on
+# systems that ship it (Arch: gtk4-layer-shell) the HUD is a layer
+# surface; without it the plain-window fallback applies. Not in the
+# Ubuntu noble base image, so it is intentionally not bundled here.
 COPY deploy/gtk/ui-spec.json /usr/local/share/trnscrb/ui-spec.json
 ENV TRNSCRB_CT2_LIB_DIR=/opt/ct2
 ENTRYPOINT ["/usr/local/bin/trnscrb-daemon"]
