@@ -36,7 +36,10 @@ let ct2CxxSettings: [CXXSetting] = ct2Real ? [
 ] : []
 let ct2LinkerSettings: [LinkerSetting] = ct2Real ? [
     .linkedLibrary("ctranslate2-f05ccfd2"),
-    .unsafeFlags(["-L\(ct2LibDir)", "-Wl,-rpath,\(ct2LibDir)"]),
+    .unsafeFlags([
+        "-L\(ct2LibDir)",
+        "-Xlinker", "-rpath", "-Xlinker", "\(ct2LibDir)",
+    ]),
 ] : []
 #endif
 
