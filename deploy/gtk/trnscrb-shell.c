@@ -144,11 +144,10 @@ static double spec_double(const char *spec, const char *obj, const char *key,
 }
 
 static void load_spec(Shell *shell) {
-    char *config_home = g_strdup(g_getenv("XDG_CONFIG_HOME"));
-    if (config_home[0] == '\0') {
-        g_free(config_home);
-        config_home = g_build_filename(g_get_home_dir(), ".config", NULL);
-    }
+    const char *config_home_env = g_getenv("XDG_CONFIG_HOME");
+    char *config_home = (config_home_env && config_home_env[0] != '\0')
+        ? g_strdup(config_home_env)
+        : g_build_filename(g_get_home_dir(), ".config", NULL);
     char *paths[2] = {
         g_build_filename(config_home, "trnscrb", "ui-spec.json", NULL),
         g_strdup("/usr/local/share/trnscrb/ui-spec.json"),
