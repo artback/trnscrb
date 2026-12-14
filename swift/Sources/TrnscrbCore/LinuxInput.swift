@@ -3,6 +3,19 @@ import Foundation
 #if os(Linux)
 import Glibc
 
+/// `struct input_event` from <linux/input.h> (x86_64 layout): two 64-bit
+/// timeval fields, then type/code/value. Declared here because the Swift
+/// Glibc module does not expose linux/input.h.
+private struct InputEvent {
+    var seconds: Int
+    var microseconds: Int
+    var type: UInt16
+    var code: UInt16
+    var value: Int32
+}
+
+private let EV_KEY: UInt16 = 0x01
+
 /// Push-to-talk on Linux via evdev, and text delivery via ydotool/wtype.
 ///
 /// There is no CGEvent equivalent: global key capture is `evdev` on
@@ -40,12 +53,12 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         running = true
         let thread = Thread { [weak self] in
             guard let self else { return }
-            var event = input_event()
-            let size = MemoryLayout<input_event>.size
+            var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
+            let size = MemoryLayout<InputEvent>.size
             while self.running {
                 let n = read(self.fd, &event, size)
                 if n != size { usleep(5_000); continue }
-                guard event.type == EV_KEY.rawValue,
+                guard event.type == EV_KEY,
                       UInt32(event.code) == self.keyCode else { continue }
                 if event.value == 1 {
                     _ = self.onStart()
