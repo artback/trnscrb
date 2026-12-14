@@ -17,6 +17,9 @@
     <key>CFBundleExecutable</key>
     <string>Trnscrb</string>
 
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Dictation uses on-device speech recognition while you hold the push-to-talk key, so the text is ready the moment you release it.</string>
+
     <!-- Menu bar only — no dock icon, no windows -->
     <key>LSUIElement</key>
     <true/>

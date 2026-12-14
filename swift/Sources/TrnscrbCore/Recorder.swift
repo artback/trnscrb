@@ -323,8 +323,13 @@ public final class Recorder: @unchecked Sendable {
         return out
     }
 
+    /// Every captured buffer, native format — the streaming speech
+    /// recogniser consumes it in parallel with the recording.
+    public var audioTap: ((AVAudioPCMBuffer) -> Void)?
+
     private func onAudio(buffer: AVAudioPCMBuffer) {
         guard !_writingHeader else { return }
+        audioTap?(buffer)
 
         guard let native = nativeMonoSamples(buffer) else { return }
         if resampler == nil {

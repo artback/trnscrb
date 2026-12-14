@@ -136,6 +136,8 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var dictationStartedAt: Date?
     private let dictationWatchdogStop = StopFlag()
     private let dictationHUD = DictationHUD()
+    /// Streaming recogniser for dictation; nil when Speech is unavailable.
+    private var liveSpeech: LiveSpeechRecognizer?
     private var signalSources: [DispatchSourceSignal] = []
 
     /// PTT (push-to-talk).
@@ -213,6 +215,9 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
         }
         if !Paste.isTrusted() {
             _ = Paste.requestTrust()
+        }
+        if LiveSpeechRecognizer.authorizationStatus == .notDetermined {
+            LiveSpeechRecognizer.requestAuthorization()
         }
         startup()
     }
@@ -998,6 +1003,20 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                     self.dictationStartedAt = Date()
                     self.dictationWatchdogStop.reset()
                     self.dictationHUD.show()
+
+                    // Recognition runs while the mic is live, so the text is
+                    // ready on release instead of after a 30 s-window decode.
+                    let engine = Settings.get("dictation_engine")?.string ?? "auto"
+                    if engine != "whisper",
+                       LiveSpeechRecognizer.authorizationStatus == .authorized {
+                        let speech = LiveSpeechRecognizer()
+                        let vocabulary = glossaryTerms(paths: self.storage)
+                        if speech.supportsOnDevice, speech.start(contextualStrings: vocabulary) {
+                            self.liveSpeech = speech
+                            rec.audioTap = { [weak speech] buffer in speech?.append(buffer) }
+                            self.logger.info("Live speech recognition started")
+                        }
+                    }
                     self.startDictationWatchdog(ptt: ptt)
                     self.updateState()
 
@@ -1133,6 +1152,8 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             guard let self else { return }
             self.transcribeLock.lock()
             _ = self.ensureTranscriberLoaded()
+            let live = self.liveSpeech?.finish()
+            self.liveSpeech = nil
             let backend: TranscriberBackend = self.dictationTranscriber.isLoaded
                 ? self.dictationTranscriber : self.transcriber
             let result = Dictation.finish(
@@ -1141,7 +1162,8 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
                 audioPath: audioPath,
                 transcriber: backend,
                 storage: self.storage,
-                saveNote: saveNote
+                saveNote: saveNote,
+                recognisedText: live
             )
             self.transcribeLock.unlock()
 
@@ -1276,7 +1298,15 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             ptt["last_event"] = .null
         }
         ptt["selftest"] = .object(selftest ?? monitor?.selftestInfo() ?? [:])
-        Storage.writeAppState(["ptt": .object(ptt)])
+
+        let speech: String
+        switch LiveSpeechRecognizer.authorizationStatus {
+        case .authorized: speech = "authorized"
+        case .denied: speech = "denied"
+        case .restricted: speech = "restricted"
+        default: speech = "not determined"
+        }
+        Storage.writeAppState(["ptt": .object(ptt), "speech_auth": .string(speech)])
     }
 
     /// (Re)arm the listen-only tap every 5 s so a changed setting — a

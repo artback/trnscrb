@@ -21,6 +21,25 @@ public enum DictationPreset: String, Sendable {
 }
 
 
+/// Write a brain-dump note for text that arrived without timestamps
+/// (streaming recognition), returning the file name.
+private func saveNoteFile(
+    _ preset: DictationPreset, _ startedAt: Date, _ plain: String,
+    _ storage: StoragePaths
+) -> String? {
+    guard !plain.isEmpty else { return nil }
+    let stamp = startedAt.formatted(date: .numeric, time: .standard)
+        .replacingOccurrences(of: "[: ]", with: "-", options: .regularExpression)
+        .prefix(12)
+    let notePath = storage.notesDir
+        .appendingPathComponent("\(preset.filenamePrefix)-\(stamp).txt")
+    let segment = TranscriptSegment(start: 0, end: 0, speaker: nil, text: plain)
+    let transcript = Transcript.formatMeeting(
+        segments: [segment], startedAt: startedAt, meetingName: preset.label)
+    try? transcript.write(to: notePath, atomically: true, encoding: .utf8)
+    return notePath.lastPathComponent
+}
+
 /// Root-mean-square level of a 16-bit PCM WAV (0…1), or 0 when unreadable.
 private func wavRMS(_ url: URL) -> Float {
     guard let data = try? Data(contentsOf: url), data.count > 44 else { return 0 }
@@ -148,8 +167,25 @@ public final class Dictation: @unchecked Sendable {
         audioPath: URL,
         transcriber: TranscriberBackend,
         storage: StoragePaths,
-        saveNote: Bool = true
+        saveNote: Bool = true,
+        recognisedText: String? = nil
     ) -> DictationResult {
+        // Streaming recognition already produced the text: skip decoding.
+        if let recognisedText, !recognisedText.isEmpty {
+            let entries = glossaryLoad(paths: storage)
+            let plain = entries.isEmpty
+                ? recognisedText
+                : glossaryCorrect(recognisedText, entries: entries, paths: storage)
+            var result = DictationResult(
+                preset: preset.rawValue, text: plain, plain: plain, durationSecs: 0)
+            if saveNote { result.path = saveNoteFile(preset, startedAt, plain, storage) }
+            #if os(macOS)
+            if preset == .message { result.onClipboard = copyToClipboard(plain) }
+            #endif
+            try? FileManager.default.removeItem(at: audioPath)
+            return result
+        }
+
         // Refuse near-silence before the model sees it: Whisper invents
         // whole sentences ("Thank you.", "Quand il f appear gras") out of a
         // quiet room, and those land on the clipboard as if they were real.
