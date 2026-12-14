@@ -1066,6 +1066,7 @@ private func cmdMicStatus() {
     }
     print()
     restoreSignalHandler(oldHandler)
+    #endif
 }
 
 // MARK: - status
