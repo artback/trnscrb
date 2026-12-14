@@ -77,8 +77,8 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
 
             func modsSatisfied() -> Bool {
                 guard mods != 0 else { return true }
-                for entry in LinuxPTTMonitor.modCodes where (mods & entry.bit) != 0
-                    where !pressed[entry.code, default: false] {
+                for entry in LinuxPTTMonitor.modCodes
+                    where (mods & entry.bit) != 0 && !pressed[entry.code, default: false] {
                     return false
                 }
                 return true
