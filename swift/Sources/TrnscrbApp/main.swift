@@ -712,6 +712,14 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             return
         }
 
+        // A recording that is essentially silent is a false start, not a
+        // meeting: transcribing it only produces invented text.
+        if AudioLevel.rms(wavPath) < 0.004 {
+            try? FileManager.default.removeItem(at: wavPath)
+            logger.info("Discarded near-silent recording (\(name))")
+            return
+        }
+
         var meetingName = name
         var segments: [TranscriptSegment] = []
         var diarizationFailed = false
@@ -1641,13 +1649,19 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
         notify("Trnscrb", "Recording started", name)
     }
 
-    /// True when the last second carried speech (mean-square energy above
-    /// ~-40 dBFS, matching the dictation watchdog's speech-peak floor).
+    /// True when the last second looks like speech, not room noise.
+    ///
+    /// A plain level threshold let fans, keyboards and street noise start a
+    /// recording — that is where the junk `recovered-recording` files came
+    /// from. Speech is louder *and* far more dynamic than a steady hum, so
+    /// require both: mean energy above ~-34 dBFS and peaks well above it.
     private static func recentSpeechLevel(_ rec: Recorder) -> Bool {
         let timeline = Array(rec.energyTimeline.suffix(15))
         guard timeline.count >= 8 else { return false }
-        let mean = timeline.map { Double($0.energy) }.reduce(0, +) / Double(timeline.count)
-        return mean > 1e-4
+        let energies = timeline.map { Double($0.energy) }
+        let mean = energies.reduce(0, +) / Double(energies.count)
+        let peak = energies.max() ?? 0
+        return mean > 4e-4 && peak > mean * 2.0
     }
 
     @objc private func toggleAutoRecord(_ sender: Any?) {
