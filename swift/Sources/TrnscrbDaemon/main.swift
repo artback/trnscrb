@@ -23,6 +23,41 @@ struct TrnscrbDaemon {
         UISpec.load(paths: paths).writeIfMissing(paths: paths)
 
         let engine = SessionEngine(paths: paths)
+        #if os(Linux)
+        // Linux delivery: the daemon is the shell here, so it injects the
+        // finished dictation into the focused window (ydotool/wtype) instead
+        // of just notifying.
+        engine.onDictationResult = { text in
+            if LinuxInjector.paste(text) {
+                TrnscrbLog.shared.info("Daemon: dictation injected into the focused window")
+            } else {
+                TrnscrbLog.shared.warning(
+                    "Daemon: text injection failed — install ydotool or wtype")
+            }
+        }
+        // evdev push-to-talk: hold `linux_ptt_keycode` (an evdev code, KEY_K
+        // is 36) on `linux_ptt_device` (default: first readable event device).
+        if let raw = Settings.get("linux_ptt_keycode")?.string,
+           let code = UInt32(raw.trimmingCharacters(in: .whitespaces)) {
+            let configured = Settings.get("linux_ptt_device")?.string ?? ""
+            let device: String? = configured.isEmpty
+                ? LinuxPTTMonitor.defaultDevice()
+                : Optional(configured)
+            if let device {
+                let ptt = LinuxPTTMonitor(devicePath: device, keyCode: code,
+                                          onStart: { engine.startDictation() },
+                                          onStop: { engine.stopDictation() })
+                if ptt.start() {
+                    TrnscrbLog.shared.info(
+                        "Daemon: evdev PTT armed on \(device), keycode \(code)")
+                }
+            } else {
+                TrnscrbLog.shared.warning(
+                    "Daemon: no readable /dev/input/event* — evdev PTT off "
+                    + "(add the user to the 'input' group)")
+            }
+        }
+        #endif
         let socketPath = Self.socketPath(paths: paths)
         try? FileManager.default.removeItem(atPath: socketPath)
 

@@ -50,6 +50,10 @@ public final class SessionEngine: @unchecked Sendable {
     public private(set) var startedAt: Date?
     /// Called on a background queue whenever `state` changes.
     public var onStateChange: ((SessionState) -> Void)?
+    /// Called on the engine queue with the final dictation text, after the
+    /// note is saved. Shells that deliver dictation to the focused window
+    /// (the macOS app's live typing, the daemon's Linux injection) hook here.
+    public var onDictationResult: ((String) -> Void)?
 
     private let paths: StoragePaths
     private let notifier: Notifier
@@ -183,6 +187,7 @@ public final class SessionEngine: @unchecked Sendable {
                 TrnscrbLog.shared.info("Engine: dictation produced no text")
             } else {
                 self.notifier.notify(title: "Dictation", body: result.plain)
+                self.onDictationResult?(result.plain)
             }
         }
     }
