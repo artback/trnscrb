@@ -47,6 +47,7 @@
 typedef struct {
     GtkApplication *app;
     GtkWidget *hud;
+    GtkWidget *hud_pill;
     GtkWidget *hud_label;
     GSocketClient *client;
     GSocketConnection *connection;
@@ -219,41 +220,27 @@ static void position_hud(Shell *shell) {
                y + h - (int)shell->hud_height - (int)shell->bottom_inset);
 }
 
-/* Layer Shell (Wayland only). When the compositor speaks
- * zwlr_layer_shell_v1 the HUD becomes a TOP-layer surface anchored to the
- * bottom edge: the compositor centres it horizontally and the margin pushes
- * it up by bottomInset — the same geometry the macOS pill draws, with no
- * per-compositor config. Multi-display: the monitor is left to the
- * compositor (NULL), which places the surface on the output the user is
- * working on — Hyprland uses the last-focused monitor, wlroots the focused
- * one — mirroring macOS's NSScreen.main.
+/* Layer Shell (Wayland only). The HUD becomes a TOP-layer surface anchored
+ * to the bottom edge: the compositor centres it horizontally, and a
+ * transparent strip at the surface's bottom carries the bottomInset — the
+ * same geometry the macOS pill draws, with no per-compositor config.
  *
- * The library is dlopened rather than linked so an X11 session without it
- * still runs the shell; the plain-window fallback above covers the
- * no-layer-shell case on Wayland too. */
-typedef void (*ls_init_fn)(GtkWindow *);
-typedef void (*ls_ns_fn)(GtkWindow *, const char *);
-typedef void (*ls_layer_fn)(GtkWindow *, int);
-typedef void (*ls_anchor_fn)(GtkWindow *, int, gboolean);
-typedef void (*ls_margin_fn)(GtkWindow *, int, int);
-typedef gboolean (*ls_supported_fn)(void);
-
-/* gtk4-layer-shell enum values (stable in the library's public ABI):
- * layers BACKGROUND=0 BOTTOM=1 TOP=2 OVERLAY=3; edges LEFT=0 RIGHT=1
- * TOP=2 BOTTOM=3. */
-#define LS_LAYER_TOP 2
-#define LS_EDGE_BOTTOM 3
-
-typedef struct {
-    ls_init_fn init;
-    ls_ns_fn set_namespace;
-    ls_layer_fn set_layer;
-    ls_anchor_fn set_anchor;
-    ls_margin_fn set_margin;
-    ls_supported_fn is_supported;
-} LayerShell;
-
-static LayerShell layer_shell = {0};
+ * The layer surface is created by liblayer-shell-preload.so, shipped by the
+ * gtk4-layer-shell package alongside the main library: it is LD_PRELOADed
+ * into the process and turns the app's Wayland surface into a layer surface
+ * via LAYER_* environment variables. The main library's own API is unusable
+ * from a dlopen: its libwayland shim only intercepts requests when its
+ * symbols resolve ahead of libwayland-client's, and preloading the main
+ * library broke request marshalling on Hyprland. A binary cannot preload
+ * itself, so when the library is present the shell re-execs once with the
+ * environment set; the guard variable keeps it a single step. The HUD
+ * window stays mapped at all times (the pill content is toggled) so the
+ * layer surface is created once at startup and never destroyed.
+ *
+ * When the library is absent (or on X11) the HUD is a plain window:
+ * position_hud handles X11, and on Wayland a compositor rule (class +
+ * title "trnscrb-hud") floats it and pins it bottom-centre. */
+static char *g_argv0 = "trnscrb-shell";
 
 /* GDK4 has no gdk_display_is_wayland — the backend is identified by the
  * display name ("wayland-1", "wayland-N"). */
@@ -264,62 +251,16 @@ static gboolean display_is_wayland(void) {
     return name && g_str_has_prefix(name, "wayland");
 }
 
-/* Must run before the HUD window is realized (it is created hidden, so
- * this holds). Returns TRUE when the HUD is now a layer surface. */
-static gboolean init_layer_hud(Shell *shell) {
-    void *handle = dlopen("libgtk4-layer-shell.so.0", RTLD_NOW | RTLD_LOCAL);
-    if (!handle) handle = dlopen("libgtk4-layer-shell.so", RTLD_NOW | RTLD_LOCAL);
-    if (!handle) {
-        fprintf(stderr, "trnscrb-shell: layer dlopen failed: %s\n", dlerror());
-        return FALSE;
-    }
-
-    layer_shell.init = (ls_init_fn)dlsym(handle, "gtk_layer_init_for_window");
-    layer_shell.set_namespace = (ls_ns_fn)dlsym(handle, "gtk_layer_set_namespace");
-    layer_shell.set_layer = (ls_layer_fn)dlsym(handle, "gtk_layer_set_layer");
-    layer_shell.set_anchor = (ls_anchor_fn)dlsym(handle, "gtk_layer_set_anchor");
-    layer_shell.set_margin = (ls_margin_fn)dlsym(handle, "gtk_layer_set_margin");
-    layer_shell.is_supported = (ls_supported_fn)dlsym(handle, "gtk_layer_is_supported");
-    if (!layer_shell.init || !layer_shell.is_supported) {
-        fprintf(stderr, "trnscrb-shell: layer symbol missing (init=%p supported=%p)\n",
-                (void *)layer_shell.init, (void *)layer_shell.is_supported);
-        return FALSE;
-    }
-    if (!layer_shell.is_supported()) {
-        fprintf(stderr, "trnscrb-shell: layer not supported by compositor\n");
-        return FALSE;
-    }
-
-    layer_shell.init(GTK_WINDOW(shell->hud));
-    if (layer_shell.set_namespace)
-        layer_shell.set_namespace(GTK_WINDOW(shell->hud), "trnscrb-hud");
-    if (layer_shell.set_layer)
-        layer_shell.set_layer(GTK_WINDOW(shell->hud), LS_LAYER_TOP);
-    layer_shell.set_anchor(GTK_WINDOW(shell->hud), LS_EDGE_BOTTOM, TRUE);
-    layer_shell.set_margin(GTK_WINDOW(shell->hud), LS_EDGE_BOTTOM,
-                           (int)shell->bottom_inset);
-    return TRUE;
+static gboolean layer_preload_active(void) {
+    return g_getenv("TRNSCRB_LAYER_PRELOAD") != NULL;
 }
 
-/* gtk4-layer-shell's libwayland shim only intercepts requests when its
- * wl_proxy_marshal_array_flags / wl_proxy_destroy definitions resolve ahead
- * of libwayland-client's — i.e. when the library is linked before it or
- * LD_PRELOADed. We dlopen it after GTK has already loaded libwayland-client,
- * so gtk_layer_is_supported() reports false on every launch and the HUD
- * falls back to a plain window. The library's own remedy is LD_PRELOAD,
- * which a binary cannot set for itself — so relaunch once, with the library
- * preloaded, and try again. The guard env var makes the relaunch a single
- * step; when the library is absent the candidates miss and the plain-window
- * fallback stands. */
-static char *g_argv0 = "trnscrb-shell";
-
-static void relaunch_with_layer_preload(void) {
-    if (g_getenv("TRNSCRB_LAYER_RELAUNCH"))
+static void relaunch_with_layer_preload(Shell *shell) {
+    if (layer_preload_active() || !display_is_wayland())
         return;
     const char *candidates[] = {
-        "/usr/lib/libgtk4-layer-shell.so.0",
-        "/usr/lib64/libgtk4-layer-shell.so.0",
-        "/usr/local/lib/libgtk4-layer-shell.so.0",
+        "/usr/lib/liblayer-shell-preload.so",
+        "/usr/local/lib/liblayer-shell-preload.so",
     };
     for (gsize i = 0; i < G_N_ELEMENTS(candidates); i++) {
         if (!g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR))
@@ -329,14 +270,26 @@ static void relaunch_with_layer_preload(void) {
             ? g_strdup_printf("%s:%s", existing, candidates[i])
             : g_strdup(candidates[i]);
         fprintf(stderr,
-                "trnscrb-shell: layer-shell shim inactive; relaunching with LD_PRELOAD=%s\n",
+                "trnscrb-shell: relaunching with LD_PRELOAD=%s (layer-shell preload)\n",
                 preload);
         g_setenv("LD_PRELOAD", preload, TRUE);
-        g_setenv("TRNSCRB_LAYER_RELAUNCH", "1", TRUE);
+        g_setenv("TRNSCRB_LAYER_PRELOAD", "1", TRUE);
+        g_setenv("LAYER_LAYER", "t", TRUE);
+        g_setenv("LAYER_ANCHOR", "b", TRUE);
+        g_setenv("LAYER_KEYBOARD", "n", TRUE);
+        g_setenv("LAYER_NAMESPACE", "trnscrb-hud", TRUE);
+        char width[16], height[16];
+        snprintf(width, sizeof(width), "%.0f", shell->hud_width);
+        /* The pill sits at the top of the surface; the transparent bottom
+         * carries the bottomInset. */
+        snprintf(height, sizeof(height), "%.0f",
+                 shell->hud_height + shell->bottom_inset);
+        g_setenv("LAYER_WIDTH", width, TRUE);
+        g_setenv("LAYER_HEIGHT", height, TRUE);
         g_free(preload);
         execl("/proc/self/exe", g_argv0, (char *)NULL);
         fprintf(stderr, "trnscrb-shell: relaunch failed: %s\n", strerror(errno));
-        return; /* one attempt, then fall back to the plain window */
+        return; /* one attempt, then the plain-window fallback stands */
     }
 }
 
@@ -344,12 +297,14 @@ static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
 
-    /* HUD pill updates only (the main window no longer exists). */
+    /* HUD pill updates only (the main window no longer exists). The window
+     * itself stays mapped at all times — in layer mode the surface must
+     * persist, so only the pill content is toggled. */
     gboolean dictating = strcmp(shell->state, "dictating") == 0;
     fprintf(stderr, "trnscrb-shell: state -> %s (layer=%d)\n",
             shell->state, shell->hud_is_layer);
-    gtk_widget_set_visible(shell->hud, dictating);
-    if (dictating)
+    gtk_widget_set_visible(shell->hud_pill, dictating);
+    if (dictating && !shell->hud_is_layer)
         gtk_window_present(GTK_WINDOW(shell->hud));
     if (shell->hud_label) {
         const char *human = shell->s_idle;
@@ -459,24 +414,22 @@ static void schedule_reconnect(Shell *shell) {
 /* CSS generated from the spec values the shell already loaded — the HUD pill
  * keeps the macOS geometry and colours without a second hardcoded copy. */
 static void build_css(Shell *shell) {
-    /* GTK CSS takes #RRGGBBAA directly; the window wants the solid base
-     * colour (strip the alpha digit) so it does not render translucent. */
-    char *window_bg = g_strndup(shell->hud_bg, 7);
+    /* The window is transparent in both modes — the pill box carries the
+     * background, so the layer surface's inset strip (and the plain
+     * window's rounded corners) stay clear. */
     char *css = g_strdup_printf(
-        "window { background: %s; color: %s; }"
+        "window { background: transparent; color: %s; }"
         "label { color: %s; font-family: 'Inter', sans-serif; }"
         ".hud { background: %s; border-radius: %.0fpx;"
         "       border: %.0fpx solid %s; padding: 10px 18px; }"
         ".hud label { font-size: %.0fpx; }"
         ".dot { color: %s; font-size: 1.6em; }",
-        window_bg, shell->label_color,
+        shell->label_color,
         shell->label_color,
         shell->hud_bg, shell->corner_radius,
         shell->border_width, shell->border_color,
         shell->font_size,
         shell->dot_color);
-    g_free(window_bg);
-
     GtkCssProvider *provider = gtk_css_provider_new();
     /* load_from_string replaced load_from_data in 4.14 and both share the
      * signature; prefer the newer one when the GTK build has it. */
@@ -492,19 +445,6 @@ static void build_css(Shell *shell) {
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
     g_free(css);
-}
-
-/* TEMP DIAG: HUD lifecycle — find out what destroys the window. */
-static void hud_diag_destroy(GtkWidget *w, gpointer u) {
-    fprintf(stderr, "trnscrb-shell: DIAG hud window destroyed\n");
-}
-static void hud_diag_close_request(GtkWidget *w, gpointer u) {
-    fprintf(stderr, "trnscrb-shell: DIAG hud close-request\n");
-}
-static void hud_diag_visible(GObject *o, GParamSpec *ps, gpointer u) {
-    fprintf(stderr, "trnscrb-shell: DIAG hud visible=%d mapped=%d\n",
-            gtk_widget_get_visible(GTK_WIDGET(o)),
-            gtk_widget_get_mapped(GTK_WIDGET(o)));
 }
 
 static void on_activate(GtkApplication *app, gpointer user_data) {
@@ -545,21 +485,28 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     /* gtk_box_append(GTK_BOX(box), row); */
 
     /* HUD: the same pill the macOS app draws, centred at the bottom.
-     * Preferred path: a layer-shell surface (init_layer_hud), which the
-     * compositor places bottom-centre of the active monitor with no
-     * config. Fallback: a plain window whose title is a compositor rule
-     * hook — Hyprland cannot position Wayland windows for us, so the
-     * desktop config (windowrule on class + this title) floats it and
-     * pins it bottom-centre. It is an application window (not a bare
-     * gtk_window_new) so its Wayland class is the app id, which the
-     * compositor rule matches. */
+     * Preferred path: the process runs with liblayer-shell-preload.so
+     * LD_PRELOADed (relaunch_with_layer_preload), which turns this window
+     * into a TOP-layer surface anchored to the bottom edge; the window is
+     * then width × (pill + bottomInset) with the pill on top and a
+     * transparent strip below. Fallback: a plain window the compositor
+     * rule (class + title "trnscrb-hud") floats and pins bottom-centre.
+     * In both modes the window stays mapped at all times — only the pill
+     * content toggles, so the layer surface is created once and never
+     * destroyed. */
+    shell->hud_is_layer = layer_preload_active();
+    if (display_is_wayland() && !shell->hud_is_layer)
+        relaunch_with_layer_preload(shell);
     shell->hud = gtk_application_window_new(shell->app);
-    gtk_window_set_title(GTK_WINDOW(shell->hud), "trnscrb-hud");
+    /* The layer run uses a distinct title so the compositor's plain-window
+     * rule (class + title "trnscrb-hud") does not fight the layer
+     * surface's geometry. */
+    gtk_window_set_title(GTK_WINDOW(shell->hud),
+                         shell->hud_is_layer ? "trnscrb-hud-layer" : "trnscrb-hud");
     gtk_window_set_decorated(GTK_WINDOW(shell->hud), FALSE);
-    /* No main window to be transient for — the HUD lives on its own. */
-    /* gtk_window_set_transient_for(GTK_WINDOW(shell->hud), GTK_WINDOW(shell->window)); */
-    gtk_window_set_default_size(GTK_WINDOW(shell->hud),
-                                (int)shell->hud_width, (int)shell->hud_height);
+    gtk_window_set_default_size(
+        GTK_WINDOW(shell->hud), (int)shell->hud_width,
+        (int)(shell->hud_height + (shell->hud_is_layer ? shell->bottom_inset : 0)));
     GtkWidget *hud_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_add_css_class(hud_box, "hud");
     GtkWidget *dot = gtk_label_new("\xE2\x97\x8F");
@@ -567,24 +514,21 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     shell->hud_label = gtk_label_new(shell->s_listening);
     gtk_box_append(GTK_BOX(hud_box), dot);
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);
-    gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);
+    shell->hud_pill = hud_box;
+    if (shell->hud_is_layer) {
+        /* Pill on top, transparent strip below it carries the inset. */
+        GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_append(GTK_BOX(vbox), hud_box);
+        GtkWidget *filler = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_widget_set_vexpand(filler, TRUE);
+        gtk_box_append(GTK_BOX(vbox), filler);
+        gtk_window_set_child(GTK_WINDOW(shell->hud), vbox);
+    } else {
+        gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);
+    }
 
-    /* TEMP DIAG: HUD lifecycle — find out what destroys the window. */
-    g_signal_connect(shell->hud, "destroy", G_CALLBACK(hud_diag_destroy), shell);
-    g_signal_connect(shell->hud, "close-request", G_CALLBACK(hud_diag_close_request), shell);
-    g_signal_connect(shell->hud, "notify::visible", G_CALLBACK(hud_diag_visible), shell);
-
-    gtk_widget_set_visible(shell->hud, TRUE); /* TEMP DIAG: map at startup */
-
-    if (display_is_wayland())
-        shell->hud_is_layer = init_layer_hud(shell);
-    if (display_is_wayland() && !shell->hud_is_layer)
-        relaunch_with_layer_preload();
-    /* Presenting is what maps a never-shown toplevel (set_visible alone does
-     * not realize it); the layer surface is created when the window's
-     * xdg_surface is set. Keep the diagnostic visible flag for now. */
-    if (shell->hud_is_layer)
-        gtk_window_present(GTK_WINDOW(shell->hud));
+    gtk_widget_set_visible(shell->hud, TRUE);
+    gtk_window_present(GTK_WINDOW(shell->hud));
     fprintf(stderr, "trnscrb-shell: wayland=%d layer=%d\n",
             display_is_wayland(), shell->hud_is_layer);
 
