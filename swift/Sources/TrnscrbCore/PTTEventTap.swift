@@ -89,6 +89,16 @@ public final class EventTap: @unchecked Sendable {
     private var _disabledReason = ""
     private var _modifierFlags: UInt32 = 0
     private let _flagsLock = NSLock()
+    /// Unix time of the last event the tap delivered (any type, sentinels
+    /// included — a delivered sentinel proves the tap is alive). Main-run-
+    /// loop access only, like the callback itself.
+    private var _lastEventTime: TimeInterval = 0
+
+    /// Seconds since the tap last delivered an event. 0 while no event
+    /// has arrived since arming.
+    public var secondsSinceLastEvent: TimeInterval {
+        _lastEventTime == 0 ? 0 : Date().timeIntervalSince1970 - _lastEventTime
+    }
 
     private let _callbackLock = NSLock()
     private var _callback: PTTCallback?
@@ -194,9 +204,31 @@ public final class EventTap: @unchecked Sendable {
         return true
     }
 
+    /// Post a synthetic key-up for virtual key 0 into the session. A live
+    /// tap delivers it (the callback fires, updating the last-event time);
+    /// a system-disabled one never does. This is the liveness probe for
+    /// the dead-tap case the disable sentinel never covers: the tap was
+    /// disabled while the run loop was blocked, the sentinel was dropped,
+    /// and the tap silently stops delivering.
+    ///
+    /// The probe is inert to the system and to the focused app — a key-up
+    /// for virtual key 0 has no key to release — and it cannot stop a PTT
+    /// press, which stops only on the PTT key's own key-up. Delivery is
+    /// asynchronous on the main run loop; check ``secondsSinceLastEvent``
+    /// after a beat.
+    @discardableResult
+    public func probe() -> Bool {
+        guard _active, _tap != nil else { return false }
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)
+        guard let event else { return false }
+        event.post(tap: .cghidEventTap)
+        return true
+    }
+
     /// One tap event (main run loop). Never blocks: the dictation must
     /// survive any monitor hiccup.
     private func _handleEvent(_ type: CGEventType, _ event: CGEvent) {
+        _lastEventTime = Date().timeIntervalSince1970
         // The system disabled the tap (stall or revoked grant): record why
         // and re-enable best-effort. The owner's re-arm loop notices via
         // `disabledReason`; a failed re-arm surfaces as start() == false.
@@ -274,6 +306,7 @@ public final class EventTap: @unchecked Sendable {
         _runLoopSource = nil
         _active = false
         _disabledReason = ""
+        _lastEventTime = 0
         _flagsLock.lock()
         _modifierFlags = 0
         _flagsLock.unlock()
@@ -300,6 +333,24 @@ public final class PTTMonitor: @unchecked Sendable {
     public var lastEvent: (t: TimeInterval, matched: Bool)? {
         _lastEvent.map { (t: $0.time, matched: $0.matched) }
     }
+    /// True while a PTT press is held but the tap has delivered nothing
+    /// for over 3 seconds. A physically held key emits autorepeat key-downs
+    /// roughly every half second (unless the user disabled key repeat), so
+    /// that much silence with `holding` latched means the tap stopped
+    /// delivering: the system disabled it (callback stall or a blocked
+    /// run loop) and the disable sentinel never reached us. The owner
+    /// must rebuild the tap — a quiet dead tap is unrecoverable in place.
+    public var tapStalled: Bool {
+        state.holding
+            && _tap.secondsSinceLastEvent > 3
+    }
+    /// Seconds since the tap last delivered any event (0 = none yet).
+    public var secondsSinceLastEvent: TimeInterval {
+        _tap.secondsSinceLastEvent
+    }
+    /// Liveness probe — see ``EventTap/probe()``.
+    @discardableResult
+    public func probe() -> Bool { _tap.probe() }
     /// One-shot verification state published for `trnscrb ptt check`.
     public private(set) var selftest = PTTSelfTest()
 
@@ -539,5 +590,9 @@ public final class PTTMonitor: @unchecked Sendable {
 
     public func start() -> Bool { false }
     public func stop() {}
+
+    public var tapStalled: Bool { false }
+    public var secondsSinceLastEvent: TimeInterval { 0 }
+    public func probe() -> Bool { false }
 }
 #endif

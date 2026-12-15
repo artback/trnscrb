@@ -48,6 +48,8 @@ typedef struct {
     GtkApplication *app;
     GtkWidget *hud;
     GtkWidget *hud_pill;
+    GtkWidget *hud_dot;
+    guint pulse_id;
     GtkWidget *hud_label;
     GSocketClient *client;
     GSocketConnection *connection;
@@ -293,6 +295,20 @@ static void relaunch_with_layer_preload(Shell *shell) {
     }
 }
 
+/* The recording dot pulses while dictating — the same rhythm as the
+ * macOS HUD (opacity 1.0 -> 0.3 over 0.8 s, autoreversed). GTK4 CSS has
+ * no keyframe animations, so the shell drives the opacity from a timer. */
+static gboolean pulse_tick(gpointer user_data) {
+    Shell *shell = user_data;
+    static gdouble phase = 0.0;
+    phase += 0.1;
+    if (phase >= 1.6)
+        phase -= 1.6;
+    gtk_widget_set_opacity(shell->hud_dot,
+                           0.65 - 0.35 * g_cos(G_PI * phase / 0.8));
+    return G_SOURCE_CONTINUE;
+}
+
 static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
@@ -306,6 +322,14 @@ static void apply_state(Shell *shell, const char *state) {
     gtk_widget_set_visible(shell->hud_pill, dictating);
     if (dictating && !shell->hud_is_layer)
         gtk_window_present(GTK_WINDOW(shell->hud));
+    if (dictating && shell->pulse_id == 0)
+        shell->pulse_id = g_timeout_add(100, pulse_tick, shell);
+    else if (!dictating && shell->pulse_id != 0) {
+        g_source_remove(shell->pulse_id);
+        shell->pulse_id = 0;
+        if (shell->hud_dot)
+            gtk_widget_set_opacity(shell->hud_dot, 1.0);
+    }
     if (shell->hud_label) {
         const char *human = shell->s_idle;
         if (strcmp(shell->state, "recording") == 0) human = shell->s_recording;
@@ -416,7 +440,16 @@ static void schedule_reconnect(Shell *shell) {
 static void build_css(Shell *shell) {
     /* The window is transparent in both modes — the pill box carries the
      * background, so the layer surface's inset strip (and the plain
-     * window's rounded corners) stay clear. */
+     * window's rounded corners) stay clear. In layer mode the compositor
+     * rule adds a blur behind the window, so the pill background goes
+     * semi-transparent and frosts what is behind it. */
+    char bg_css[16];
+    const char *bg = shell->hud_bg;
+    if (shell->hud_is_layer && shell->hud_bg[0] == '#' &&
+        (strlen(shell->hud_bg) == 7 || strlen(shell->hud_bg) == 9))
+        snprintf(bg_css, sizeof(bg_css), "%.7s99", shell->hud_bg);
+    else
+        g_strlcpy(bg_css, shell->hud_bg, sizeof(bg_css));
     char *css = g_strdup_printf(
         "window { background: transparent; color: %s; }"
         "label { color: %s; font-family: 'Inter', sans-serif; }"
@@ -426,7 +459,7 @@ static void build_css(Shell *shell) {
         ".dot { color: %s; font-size: 1.6em; }",
         shell->label_color,
         shell->label_color,
-        shell->hud_bg, shell->corner_radius,
+        bg_css, shell->corner_radius,
         shell->border_width, shell->border_color,
         shell->font_size,
         shell->dot_color);
@@ -511,6 +544,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_widget_add_css_class(hud_box, "hud");
     GtkWidget *dot = gtk_label_new("\xE2\x97\x8F");
     gtk_widget_add_css_class(dot, "dot");
+    shell->hud_dot = dot;
     shell->hud_label = gtk_label_new(shell->s_listening);
     gtk_box_append(GTK_BOX(hud_box), dot);
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);

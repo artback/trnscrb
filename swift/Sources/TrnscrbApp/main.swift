@@ -159,6 +159,15 @@ final class TrnscrbApplication: NSObject, NSApplicationDelegate, @unchecked Send
     private var pttArmedWithAccess = false
     /// PTT released before the recorder finished priming.
     private var pttStopPending = false
+    /// A liveness probe was posted on the previous PTT tick; the verdict
+    /// (did it land?) is due the next tick.
+    private var pttProbeInFlight = false
+    /// Press state carried across a stalled-tap rebuild, so the next
+    /// release still stops the dictation.
+    private var pttStallCarry: (holding: Bool, started: Bool)?
+    /// Unix time of the last stalled-tap rebuild — a second rebuild for
+    /// the same press is churn; the max-duration watchdog is the backstop.
+    private var pttLastStallRebuild: TimeInterval = 0
 
     /// Auto-transcribe watcher (simplified MicWatcher).
     private enum WatcherMode { case off, primed, meeting }
@@ -1366,6 +1375,54 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             + "`trnscrb doctor` checks the grant"
     }
 
+    /// Probe the armed tap's liveness while a PTT press is held.
+    ///
+    /// A held key emits autorepeat key-downs every half second, so more
+    /// than 3 s of silence with `holding` latched is either key repeat
+    /// being disabled (the tap is still alive — the probe confirms it) or
+    /// the tap having been disabled by the system without the disable
+    /// sentinel ever reaching us: the run loop was blocked at the moment
+    /// of disabling, the sentinel was dropped, and the tap silently stops
+    /// delivering — a lost key-up then leaves the dictation (and the HUD)
+    /// stuck until the max-duration watchdog. A synthetic flagsChanged
+    /// event is the liveness probe: a live tap sees it within
+    /// milliseconds, a dead one never does.
+    ///
+    /// Returns true when a rebuild is needed — the monitor was stopped
+    /// and ``pttMonitor`` cleared, the held press carried in
+    /// ``pttStallCarry`` so the next release still stops the dictation.
+    @discardableResult
+    private func checkPTTTapLiveness(_ monitor: PTTMonitor) -> Bool {
+        guard monitor.state.holding else {
+            pttProbeInFlight = false
+            return false
+        }
+        if pttProbeInFlight {
+            pttProbeInFlight = false
+            // The probe posted on the previous tick is due. A live tap
+            // landed it within milliseconds (gap ≤ one tick); a dead tap
+            // shows a full extra tick of silence.
+            guard monitor.secondsSinceLastEvent > 7.5 else { return false }
+            let now = Date().timeIntervalSince1970
+            if pttLastStallRebuild > 0, now - pttLastStallRebuild < 30 {
+                // Already rebuilt for this press — a second rebuild is
+                // churn; the max-duration watchdog is the backstop.
+                return false
+            }
+            pttLastStallRebuild = now
+            logger.info("PTT tap is not delivering while a press is held — rebuilding")
+            pttStallCarry = (monitor.state.holding, monitor.state.started)
+            monitor.stop()
+            pttMonitor = nil
+            return true
+        }
+        if monitor.tapStalled {
+            monitor.probe()
+            pttProbeInFlight = true
+        }
+        return false
+    }
+
     private func publishPTTState(selftest: [String: JSONValue]? = nil) {
         let monitor = pttMonitor
         // A tap can exist without ever delivering an event when the Input
@@ -1437,10 +1494,13 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             // be rebuilt — otherwise PTT stays dead until the app restarts.
             let accessNow = CGPreflightListenEventAccess()
             if monitor.active, monitor.disabledReason.isEmpty, pttArmedSpec == spec,
-               pttArmedWithAccess == accessNow {
+               pttArmedWithAccess == accessNow,
+               !checkPTTTapLiveness(monitor) {
                 pttItem?.title = "PTT: on (\(key.display))"
                 return
             }
+            // A liveness failure (checkPTTTapLiveness == true) stops the
+            // monitor and clears pttMonitor; the stop below is idempotent.
             if !monitor.disabledReason.isEmpty {
                 logger.info("PTT tap was disabled by the system (\(monitor.disabledReason)) — re-arming")
             }
@@ -1476,6 +1536,14 @@ private static func whisperModelDir(size: String? = nil) -> URL? {
             pttNoPermissionNotified = false
             pttItem?.title = "PTT: on (\(key.display))"
             logger.info("PTT enabled: \(spec)")
+            if let (holding, started) = pttStallCarry {
+                // The press was held across a stalled-tap rebuild — carry
+                // the state over so the next release stops the dictation.
+                monitor.state.holding = holding
+                monitor.state.started = started
+                logger.info("PTT press state carried across rebuild")
+            }
+            pttStallCarry = nil
         } else {
             pttItem?.title = "PTT: no permission"
             if !pttNoPermissionNotified {
