@@ -296,16 +296,20 @@ static void relaunch_with_layer_preload(Shell *shell) {
 }
 
 /* The recording dot pulses while dictating — the same rhythm as the
- * macOS HUD (opacity 1.0 -> 0.3 over 0.8 s, autoreversed). GTK4 CSS has
- * no keyframe animations, so the shell drives the opacity from a timer. */
+ * macOS HUD (opacity 0.3 -> 1.0 over 0.8 s, autoreversed). GTK4 CSS has
+ * no keyframe animations, so the shell drives the opacity from a timer.
+ * The table is one cosine period precomputed (16 steps × 100 ms = 1.6 s)
+ * so no math library is needed at link time. */
+static const gdouble PULSE_OPACITY[16] = {
+    0.30, 0.33, 0.40, 0.52, 0.65, 0.78, 0.90, 0.97,
+    1.00, 0.97, 0.90, 0.78, 0.65, 0.52, 0.40, 0.33,
+};
+
 static gboolean pulse_tick(gpointer user_data) {
     Shell *shell = user_data;
-    static gdouble phase = 0.0;
-    phase += 0.1;
-    if (phase >= 1.6)
-        phase -= 1.6;
-    gtk_widget_set_opacity(shell->hud_dot,
-                           0.65 - 0.35 * g_cos(G_PI * phase / 0.8));
+    static guint step = 0;
+    gtk_widget_set_opacity(shell->hud_dot, PULSE_OPACITY[step]);
+    step = (step + 1) % 16;
     return G_SOURCE_CONTINUE;
 }
 
