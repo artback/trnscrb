@@ -51,11 +51,8 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
     private let onStart: () -> Bool
     private let onStop: () -> Void
     private var thread: Thread?
-    private var scanThread: Thread?
     private var running = false
     private var fd: Int32 = -1
-    /// The event file descriptor being read (may change after scan).
-    private var readFd: Int32 = -1
 
     /// Linux key codes are evdev codes (KEY_A = 30), not macOS virtual keys.
     public init(devicePath: String, keyCode: UInt32, modifiers: UInt32 = 0,
@@ -78,11 +75,7 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
                 "PTT: cannot open \(devicePath) — add the user to the 'input' group")
             return false
         }
-        readFd = fd
         running = true
-
-        // Launch the background reader thread immediately so the daemon
-        // isn't blocked by the device scan.
         let thread = Thread { [weak self] in
             guard let self else { return }
             var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
@@ -102,9 +95,7 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             }
 
             while self.running {
-                let f = self.readFd
-                if f < 0 { usleep(50_000); continue }
-                let n = read(f, &event, size)
+                let n = read(self.fd, &event, size)
                 if n != size { usleep(5_000); continue }
                 guard event.type == EV_KEY else { continue }
                 let code = UInt16(event.code)
@@ -136,84 +127,13 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         thread.name = "trnscrb-ptt-linux"
         thread.start()
         self.thread = thread
-
-        // Scan for a better event device in the background.  If the
-        // configured device already has EV_KEY activity we keep it.
-        // Otherwise we switch to whichever event node is actually
-        // receiving key events.
-        let scanThread = Thread { [weak self] in
-            guard let self else { return }
-            // Quick pre-flight on the configured device (1 s budget).
-            var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
-            let size = MemoryLayout<InputEvent>.size
-            let start = Date().timeIntervalSince1970
-            while Date().timeIntervalSince1970 - start < 1.0 {
-                let n = read(self.fd, &event, size)
-                if n == size, event.type == EV_KEY {
-                    TrnscrbLog.shared.info(
-                        "PTT: configured device \(self.devicePath) has EV_KEY activity")
-                    return
-                }
-                usleep(50_000)
-            }
-            // No activity on configured device — scan all event nodes.
-            let key = self.keyCode
-            let modSet: Set<UInt16> = {
-                var s: Set<UInt16> = []
-                for entry in LinuxPTTMonitor.modBitGroups where (self.mods & entry.bit) != 0 {
-                    for c in entry.codes { s.insert(UInt16(c)) }
-                }
-                return s
-            }()
-            let candidates: Set<UInt16> = modSet.union(
-                key < 256 ? [UInt16(key)] : [])
-            guard let entries = try? FileManager.default
-                .contentsOfDirectory(atPath: "/dev/input") else { return }
-
-            for name in entries.sorted() where name.hasPrefix("event") {
-                let path = "/dev/input/\(name)"
-                guard FileManager.default.isReadableFile(atPath: path) else { continue }
-                let devFd = open(path, O_RDONLY | O_NONBLOCK)
-                guard devFd >= 0 else { continue }
-
-                var scanEvent = InputEvent(
-                    seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
-                let scanStart = Date().timeIntervalSince1970
-                var found = false
-                while Date().timeIntervalSince1970 - scanStart < 0.5 {
-                    let n = read(devFd, &scanEvent, size)
-                    if n != size { usleep(5_000); continue }
-                    if scanEvent.type == EV_KEY,
-                       candidates.contains(UInt16(scanEvent.code)) {
-                        found = true
-                        break
-                    }
-                }
-                close(devFd)
-                if found {
-                    let oldFd = self.readFd
-                    TrnscrbLog.shared.info(
-                        "PTT: switching from fd \(oldFd) to fd \(devFd) (\(path))")
-                    self.readFd = devFd
-                    if oldFd >= 0, oldFd != devFd { close(oldFd) }
-                    return
-                }
-            }
-            TrnscrbLog.shared.info(
-                "PTT: scan complete, no better device (reading from fd \(self.readFd))")
-        }
-        scanThread.name = "trnscrb-ptt-scan"
-        scanThread.start()
-        self.scanThread = scanThread
         return true
     }
 
     public func stop() {
         running = false
-        if readFd >= 0 { close(readFd); readFd = -1 }
         if fd >= 0 { close(fd); fd = -1 }
         thread = nil
-        scanThread = nil
     }
 
     /// First device that advertises keyboard keys — usually the built-in one.
@@ -282,95 +202,6 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         case "grave", "`":        return 41
         default:                  return nil
         }
-    }
-
-    /// Return the name of an evdev key code (e.g. KEY_K for 40).
-    public static func evdevKeyName(_ code: UInt32) -> String {
-        switch code {
-        case 1: return "esc"; case 2: return "1"; case 3: return "2"; case 4: return "3"
-        case 5: return "4"; case 6: return "5"; case 7: return "6"; case 8: return "7"
-        case 9: return "8"; case 10: return "9"; case 11: return "0"; case 12: return "minus"
-        case 13: return "equal"; case 14: return "backspace"; case 15: return "tab"
-        case 16: return "q"; case 17: return "w"; case 18: return "e"; case 19: return "r"
-        case 20: return "t"; case 21: return "y"; case 22: return "u"; case 23: return "i"
-        case 24: return "o"; case 25: return "p"; case 26: return "bracketleft"
-        case 27: return "bracketright"; case 28: return "return"; case 29: return "ctrl"
-        case 30: return "a"; case 31: return "s"; case 32: return "d"; case 33: return "f"
-        case 34: return "g"; case 35: return "h"; case 36: return "j"; case 37: return "k"
-        case 38: return "l"; case 39: return "semicolon"; case 40: return "quote"
-        case 41: return "grave"; case 42: return "shift"; case 43: return "backslash"
-        case 44: return "z"; case 45: return "x"; case 46: return "c"; case 47: return "v"
-        case 48: return "b"; case 49: return "n"; case 50: return "m"; case 51: return "comma"
-        case 52: return "period"; case 53: return "slash"; case 54: return "shift";
-        case 55: return "KP"; case 56: return "alt"; case 57: return "space";
-        case 96: return "capslock"; case 100: return "f13"; case 101: return "f14"
-        case 102: return "f15"; case 103: return "up"; case 105: return "leftalt"
-        case 106: return "right"; case 108: return "rightalt"; case 115: return "insert"
-        case 116: return "down"; case 133: return "super"; case 134: return "super"
-        case 165: return "rctrl"; case 176: return "kp_equal"; case 217: return "rctrl"
-        default: return "key\(code)"
-        }
-    }
-
-    // MARK: - Device scanning
-
-    /// Open a device, read briefly, return true if any EV_KEY events seen.
-    private func scanForKeyEvents(timeoutMs: Int) throws -> Bool {
-        var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
-        let size = MemoryLayout<InputEvent>.size
-        var haveKeys = false
-        let start = Date().timeIntervalSince1970
-        let timeout = TimeInterval(timeoutMs) / 1000.0
-
-        while Date().timeIntervalSince1970 - start < timeout {
-            let n = read(fd, &event, size)
-            if n != size { usleep(5000); continue }
-            if event.type == EV_KEY { haveKeys = true; break }
-        }
-        return haveKeys
-    }
-
-    /// Scan all event nodes for EV_KEY events and return the first fd that has
-    /// activity. Skips the already-open device fd and returns nil if none found.
-    private static func scanAllDevicesForKeys(_ keyCode: UInt32,
-                                               mods: UInt32,
-                                               keyName: String) -> Int32? {
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: "/dev/input")
-        else { return nil }
-
-        let modSet: Set<UInt16> = {
-            var s: Set<UInt16> = []
-            for entry in modCodes { s.insert(entry.code) }
-            return s
-        }()
-
-        let candidates: Set<UInt16> = modSet.union(
-            keyCode < 256 ? [UInt16(keyCode)] : [])
-
-        for name in entries.sorted() where name.hasPrefix("event") {
-            let path = "/dev/input/\(name)"
-            guard FileManager.default.isReadableFile(atPath: path) else { continue }
-            let devFd = open(path, O_RDONLY | O_NONBLOCK)
-            guard devFd >= 0 else { continue }
-
-            var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
-            let size = MemoryLayout<InputEvent>.size
-            let start = Date().timeIntervalSince1970
-            let timeout = 0.5
-            var haveKeys = false
-
-            while Date().timeIntervalSince1970 - start < timeout {
-                let n = read(devFd, &event, size)
-                if n != size { usleep(5000); continue }
-                if event.type == EV_KEY, candidates.contains(UInt16(event.code)) {
-                    haveKeys = true
-                    break
-                }
-            }
-            close(devFd)
-            if haveKeys { return devFd }
-        }
-        return nil
     }
 }
 
