@@ -45,12 +45,8 @@
 
 typedef struct {
     GtkApplication *app;
-    GtkWidget *window;
-    GtkWidget *state_label;
-    GtkWidget *meeting_label;
     GtkWidget *hud;
     GtkWidget *hud_label;
-    GtkWidget *start_button;
     GSocketClient *client;
     GSocketConnection *connection;
     GDataInputStream *in;
@@ -301,20 +297,17 @@ static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
 
-    const char *human = shell->s_idle;
-    if (strcmp(shell->state, "recording") == 0) human = shell->s_recording;
-    else if (strcmp(shell->state, "dictating") == 0) human = shell->s_listening;
-    else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
-
-    gtk_label_set_text(GTK_LABEL(shell->state_label), human);
+    /* HUD pill updates only (the main window no longer exists). */
+    gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
+    if (shell->hud_label) {
+        const char *human = shell->s_idle;
+        if (strcmp(shell->state, "recording") == 0) human = shell->s_recording;
+        else if (strcmp(shell->state, "dictating") == 0) human = shell->s_listening;
+        else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
+        gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
+    }
     if (strcmp(shell->state, "dictating") == 0 && !shell->hud_is_layer)
         position_hud(shell);
-    gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
-    if (shell->hud_label) gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
-    if (shell->start_button)
-        gtk_button_set_label(GTK_BUTTON(shell->start_button),
-                             strcmp(shell->state, "recording") == 0 ? shell->s_stop
-                                                                    : shell->s_start);
 }
 
 static gboolean on_incoming(GSocket *socket, GIOCondition condition, gpointer user_data) {
@@ -339,10 +332,8 @@ static gboolean on_incoming(GSocket *socket, GIOCondition condition, gpointer us
             g_free(state);
         }
         char *meeting = json_field(line, "meeting");
-        if (meeting) {
-            gtk_label_set_text(GTK_LABEL(shell->meeting_label), meeting);
-            g_free(meeting);
-        }
+        /* Meeting name is only shown in the old control panel — no-op. */
+        if (meeting) g_free(meeting);
         g_free(line);
     }
     return G_SOURCE_CONTINUE;
@@ -362,12 +353,10 @@ static void connect_daemon(Shell *shell) {
                                                 NULL, &error);
     g_object_unref(address);
     if (!shell->connection) {
-        /* The only observable symptom of a dead daemon is a window that
-         * never leaves "Idle"; log the cause, since a launcher's stderr
-         * is the only place it will ever show up. */
+        /* The only observable symptom of a dead daemon is a HUD that
+         * never shows anything — log the cause to stderr. */
         fprintf(stderr, "trnscrb-shell: daemon connect failed (%s): %s\n",
                 shell->socket_path, error ? error->message : "unknown");
-        gtk_label_set_text(GTK_LABEL(shell->state_label), "Daemon not running");
         if (error) g_error_free(error);
         return;
     }
@@ -384,23 +373,10 @@ static void connect_daemon(Shell *shell) {
     send_command(shell, "{\"cmd\":\"status\"}");
 }
 
-static void on_start(GtkButton *button, gpointer user_data) {
-    (void)button;
-    Shell *shell = user_data;
-    if (strcmp(shell->state, "recording") == 0)
-        send_command(shell, "{\"cmd\":\"stop_meeting\"}");
-    else
-        send_command(shell, "{\"cmd\":\"start_meeting\"}");
-}
-
-static void on_dictate(GtkButton *button, gpointer user_data) {
-    (void)button;
-    Shell *shell = user_data;
-    if (strcmp(shell->state, "dictating") == 0)
-        send_command(shell, "{\"cmd\":\"stop_dictation\"}");
-    else
-        send_command(shell, "{\"cmd\":\"start_dictation\",\"preset\":\"message\",\"save\":true}");
-}
+/* Button callbacks: no-op — the main window no longer exists.
+     * Dictation is triggered via the PTT key or the CLI. */
+    /* static void on_start(GtkButton *button, gpointer user_data) { ... } */
+    /* static void on_dictate(GtkButton *button, gpointer user_data) { ... } */
 
 /* CSS generated from the spec values the shell already loaded — the HUD pill
  * keeps the macOS geometry and colours without a second hardcoded copy. */
@@ -445,32 +421,37 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     load_spec(shell);
     build_css(shell);
 
-    shell->window = gtk_application_window_new(app);
-    gtk_window_set_title(GTK_WINDOW(shell->window), "Trnscrb");
-    gtk_window_set_default_size(GTK_WINDOW(shell->window), 320, 150);
+    /* Main window: the macOS app has no visible window (menu-bar only).
+     * On Linux we also skip it — the HUD pill (layer-shell) and the
+     * daemon+CLI are the full experience. The old control panel was
+     * just a dead-end port of macOS menu-state, and now it just
+     * draws a tiled 320×150 rectangle. */
+    /* shell->window = gtk_application_window_new(app); */
+    /* gtk_window_set_title(GTK_WINDOW(shell->window), "Trnscrb"); */
+    /* gtk_window_set_default_size(GTK_WINDOW(shell->window), 320, 150); */
 
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-    gtk_widget_set_margin_top(box, 16);
-    gtk_widget_set_margin_bottom(box, 16);
-    gtk_widget_set_margin_start(box, 16);
-    gtk_widget_set_margin_end(box, 16);
-    gtk_window_set_child(GTK_WINDOW(shell->window), box);
+    /* GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10); */
+    /* gtk_widget_set_margin_top(box, 16); */
+    /* gtk_widget_set_margin_bottom(box, 16); */
+    /* gtk_widget_set_margin_start(box, 16); */
+    /* gtk_widget_set_margin_end(box, 16); */
+    /* gtk_window_set_child(GTK_WINDOW(shell->window), box); */
 
-    shell->state_label = gtk_label_new(shell->s_idle);
-    gtk_widget_add_css_class(shell->state_label, "state");
-    gtk_box_append(GTK_BOX(box), shell->state_label);
+    /* shell->state_label = gtk_label_new(shell->s_idle); */
+    /* gtk_widget_add_css_class(shell->state_label, "state"); */
+    /* gtk_box_append(GTK_BOX(box), shell->state_label); */
 
-    shell->meeting_label = gtk_label_new("");
-    gtk_box_append(GTK_BOX(box), shell->meeting_label);
+    /* shell->meeting_label = gtk_label_new(""); */
+    /* gtk_box_append(GTK_BOX(box), shell->meeting_label); */
 
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    shell->start_button = gtk_button_new_with_label(shell->s_start);
-    GtkWidget *dictate = gtk_button_new_with_label(shell->s_dictation);
-    g_signal_connect(shell->start_button, "clicked", G_CALLBACK(on_start), shell);
-    g_signal_connect(dictate, "clicked", G_CALLBACK(on_dictate), shell);
-    gtk_box_append(GTK_BOX(row), shell->start_button);
-    gtk_box_append(GTK_BOX(row), dictate);
-    gtk_box_append(GTK_BOX(box), row);
+    /* GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8); */
+    /* shell->start_button = gtk_button_new_with_label(shell->s_start); */
+    /* GtkWidget *dictate = gtk_button_new_with_label(shell->s_dictation); */
+    /* g_signal_connect(shell->start_button, "clicked", G_CALLBACK(on_start), shell); */
+    /* g_signal_connect(dictate, "clicked", G_CALLBACK(on_dictate), shell); */
+    /* gtk_box_append(GTK_BOX(row), shell->start_button); */
+    /* gtk_box_append(GTK_BOX(row), dictate); */
+    /* gtk_box_append(GTK_BOX(box), row); */
 
     /* HUD: the same pill the macOS app draws, centred at the bottom.
      * Preferred path: a layer-shell surface (init_layer_hud), which the
@@ -484,7 +465,8 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     shell->hud = gtk_application_window_new(shell->app);
     gtk_window_set_title(GTK_WINDOW(shell->hud), "trnscrb-hud");
     gtk_window_set_decorated(GTK_WINDOW(shell->hud), FALSE);
-    gtk_window_set_transient_for(GTK_WINDOW(shell->hud), GTK_WINDOW(shell->window));
+    /* No main window to be transient for — the HUD lives on its own. */
+    /* gtk_window_set_transient_for(GTK_WINDOW(shell->hud), GTK_WINDOW(shell->window)); */
     gtk_window_set_default_size(GTK_WINDOW(shell->hud),
                                 (int)shell->hud_width, (int)shell->hud_height);
     GtkWidget *hud_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
@@ -503,7 +485,9 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     shell->client = g_socket_client_new();
     connect_daemon(shell);
 
-    gtk_window_present(GTK_WINDOW(shell->window));
+    /* No main window to present — the daemon owns the session; the HUD
+     * pill (layer-shell) and the CLI/daemon are the user interface. */
+    /* gtk_window_present(GTK_WINDOW(shell->window)); */
 }
 
 int main(int argc, char **argv) {
