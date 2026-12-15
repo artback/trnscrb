@@ -277,7 +277,11 @@ static void relaunch_with_layer_preload(Shell *shell) {
         g_setenv("LD_PRELOAD", preload, TRUE);
         g_setenv("TRNSCRB_LAYER_PRELOAD", "1", TRUE);
         g_setenv("LAYER_LAYER", "t", TRUE);
-        g_setenv("LAYER_ANCHOR", "b", TRUE);
+        /* Default anchor is bottom; an operator-set LAYER_ANCHOR (including empty
+         * = no anchors) wins. Hyprland 0.57 never re-presents anchored
+         * layer surfaces after the first frame, so empty is the test path. */
+        if (!g_getenv("LAYER_ANCHOR"))
+            g_setenv("LAYER_ANCHOR", "b", TRUE);
         g_setenv("LAYER_KEYBOARD", "n", TRUE);
         g_setenv("LAYER_NAMESPACE", "trnscrb-hud", TRUE);
         char width[16], height[16];
@@ -323,7 +327,13 @@ static void apply_state(Shell *shell, const char *state) {
     gboolean dictating = strcmp(shell->state, "dictating") == 0;
     fprintf(stderr, "trnscrb-shell: state -> %s (layer=%d)\n",
             shell->state, shell->hud_is_layer);
-    gtk_widget_set_visible(shell->hud_pill, dictating);
+    /* The pill hides via opacity, not visibility: hiding a widget produces
+     * no new frame commit, and the layer compositor keeps displaying the
+     * last committed buffer, so a visibility toggle leaves the pill stuck
+     * on screen. An opacity change always redraws and commits a fresh
+     * (transparent) frame. (Must not be set before the window is presented:
+     * opacity 0.0 on an unrealized widget kills the layer surface.) */
+    gtk_widget_set_opacity(shell->hud_pill, dictating ? 1.0 : 0.0);
     if (dictating && !shell->hud_is_layer)
         gtk_window_present(GTK_WINDOW(shell->hud));
     if (dictating && shell->pulse_id == 0)
@@ -554,7 +564,10 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);
     shell->hud_pill = hud_box;
     if (shell->hud_is_layer) {
-        /* Pill on top, transparent strip below it carries the inset. */
+        /* Pill on top, transparent strip below it carries the inset. The
+         * window spans the full output width (stretched layer surface), so
+         * centre the natural-width pill. */
+        gtk_widget_set_halign(hud_box, GTK_ALIGN_CENTER);
         GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(vbox), hud_box);
         GtkWidget *filler = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
