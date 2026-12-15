@@ -300,6 +300,8 @@ static void apply_state(Shell *shell, const char *state) {
 
     /* HUD pill updates only (the main window no longer exists). */
     gboolean dictating = strcmp(shell->state, "dictating") == 0;
+    fprintf(stderr, "trnscrb-shell: state -> %s (layer=%d)\n",
+            shell->state, shell->hud_is_layer);
     gtk_widget_set_visible(shell->hud, dictating);
     if (dictating)
         gtk_window_present(GTK_WINDOW(shell->hud));
@@ -511,6 +513,8 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     if (display_is_wayland())
         shell->hud_is_layer = init_layer_hud(shell);
+    fprintf(stderr, "trnscrb-shell: wayland=%d layer=%d\n",
+            display_is_wayland(), shell->hud_is_layer);
 
     shell->client = g_socket_client_new();
     connect_daemon(shell);
