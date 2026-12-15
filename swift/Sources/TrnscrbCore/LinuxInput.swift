@@ -75,28 +75,10 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
                 "PTT: cannot open \(devicePath) — add the user to the 'input' group")
             return false
         }
-        // Scan for the key events we care about on the configured device.
-        // If zero EV_KEY events are seen after a short wait, fall back to
-        // scanning all other event nodes (covers vicinae, snippet injectors,
-        // etc. — any tool that forwards key events to a virtual event node).
-        let hasActivity: Bool
-        do {
-            hasActivity = try scanForKeyEvents(timeoutMs: 2000)
-        } catch {
-            hasActivity = false
-        }
-        if !hasActivity {
-            if let altFd = Self.scanAllDevicesForKeys(keyCode, mods: mods,
-                                                      keyName: Self.evdevKeyName(keyCode)) {
-                TrnscrbLog.shared.info(
-                    "PTT: falling back to device \(altFd), key \(keyCode) mods 0x\(String(mods, radix: 16))")
-                fd = altFd
-            } else {
-                TrnscrbLog.shared.warning(
-                    "PTT: no event node delivered key events — PTT disabled")
-                return false
-            }
-        }
+        // Start the background reader thread immediately so that the daemon
+        // can finish its own startup (Unix socket, etc.).  The reader scans
+        // the configured device first and falls back to any other event
+        // node that is actually receiving EV_KEY events.
         running = true
         let thread = Thread { [weak self] in
             guard let self else { return }
@@ -105,6 +87,7 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             var pressed: [UInt16: Bool] = [:]
             var triggerHeld = false
             let mods = self.mods
+            var scanDone = false
 
             func modsSatisfied() -> Bool {
                 guard mods != 0 else { return true }
@@ -117,6 +100,36 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             }
 
             while self.running {
+                // First 3 s: scan for a better device, then switch fd and
+                // stop scanning.
+                if !scanDone {
+                    // Briefly read from the configured device.
+                    let n = read(self.fd, &event, size)
+                    if n == size, event.type == EV_KEY {
+                        // Configured device has activity — keep it.
+                        scanDone = true
+                        TrnscrbLog.shared.info(
+                            "PTT: device \(self.devicePath) has EV_KEY activity")
+                        usleep(5_000)
+                        continue
+                    }
+                    // Scan all other event nodes.
+                    if let altFd = Self.scanAllDevicesForKeys(self.keyCode, mods: self.mods,
+                                                              keyName: Self.evdevKeyName(self.keyCode)) {
+                        if altFd != self.fd {
+                            TrnscrbLog.shared.info(
+                                "PTT: switching from \(self.devicePath) to fd \(altFd)")
+                            close(self.fd)
+                            self.fd = altFd
+                        }
+                    }
+                    scanDone = true
+                    TrnscrbLog.shared.info(
+                        "PTT: scan complete, reading from fd \(self.fd)")
+                    usleep(5_000)
+                    continue
+                }
+
                 let n = read(self.fd, &event, size)
                 if n != size { usleep(5_000); continue }
                 guard event.type == EV_KEY else { continue }
@@ -298,7 +311,7 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             var event = InputEvent(seconds: 0, microseconds: 0, type: 0, code: 0, value: 0)
             let size = MemoryLayout<InputEvent>.size
             let start = Date().timeIntervalSince1970
-            let timeout = 2.0
+            let timeout = 0.5
             var haveKeys = false
 
             while Date().timeIntervalSince1970 - start < timeout {
