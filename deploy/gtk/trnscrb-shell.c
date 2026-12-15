@@ -553,7 +553,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(hud_box), dot);
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);
     gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);
-    gtk_widget_set_visible(shell->hud, FALSE);
+    gtk_widget_set_visible(shell->hud, TRUE); /* TEMP DIAG: map at startup */
 
     if (display_is_wayland())
         shell->hud_is_layer = init_layer_hud(shell);
