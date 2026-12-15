@@ -268,7 +268,10 @@ static gboolean display_is_wayland(void) {
 static gboolean init_layer_hud(Shell *shell) {
     void *handle = dlopen("libgtk4-layer-shell.so.0", RTLD_NOW | RTLD_LOCAL);
     if (!handle) handle = dlopen("libgtk4-layer-shell.so", RTLD_NOW | RTLD_LOCAL);
-    if (!handle) return FALSE;
+    if (!handle) {
+        fprintf(stderr, "trnscrb-shell: layer dlopen failed: %s\n", dlerror());
+        return FALSE;
+    }
 
     layer_shell.init = (ls_init_fn)dlsym(handle, "gtk_layer_init_for_window");
     layer_shell.set_namespace = (ls_ns_fn)dlsym(handle, "gtk_layer_set_namespace");
@@ -276,8 +279,15 @@ static gboolean init_layer_hud(Shell *shell) {
     layer_shell.set_anchor = (ls_anchor_fn)dlsym(handle, "gtk_layer_set_anchor");
     layer_shell.set_margin = (ls_margin_fn)dlsym(handle, "gtk_layer_set_margin");
     layer_shell.is_supported = (ls_supported_fn)dlsym(handle, "gtk_layer_is_supported");
-    if (!layer_shell.init || !layer_shell.is_supported) return FALSE;
-    if (!layer_shell.is_supported()) return FALSE;
+    if (!layer_shell.init || !layer_shell.is_supported) {
+        fprintf(stderr, "trnscrb-shell: layer symbol missing (init=%p supported=%p)\n",
+                (void *)layer_shell.init, (void *)layer_shell.is_supported);
+        return FALSE;
+    }
+    if (!layer_shell.is_supported()) {
+        fprintf(stderr, "trnscrb-shell: layer not supported by compositor\n");
+        return FALSE;
+    }
 
     layer_shell.init(GTK_WINDOW(shell->hud));
     if (layer_shell.set_namespace)
