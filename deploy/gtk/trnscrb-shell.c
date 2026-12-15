@@ -254,17 +254,13 @@ typedef struct {
 
 static LayerShell layer_shell = {0};
 
-/* gdk_display_is_wayland is absent from some distro GTK builds (noble's
- * container GTK, like the missing monitor symbols above), so probe it the
- * same way: no symbol means no Wayland backend in this build, and the
- * plain-window path stands. */
-typedef gboolean (*ls_is_wayland_fn)(GdkDisplay *);
-
+/* GDK4 has no gdk_display_is_wayland — the backend is identified by the
+ * display name ("wayland-1", "wayland-N"). */
 static gboolean display_is_wayland(void) {
-    ls_is_wayland_fn is_wayland =
-        (ls_is_wayland_fn)dlsym(RTLD_DEFAULT, "gdk_display_is_wayland");
-    if (!is_wayland) return FALSE;
-    return is_wayland(gdk_display_get_default());
+    GdkDisplay *display = gdk_display_get_default();
+    if (!display) return FALSE;
+    const char *name = gdk_display_get_name(display);
+    return name && g_str_has_prefix(name, "wayland");
 }
 
 /* Must run before the HUD window is realized (it is created hidden, so
