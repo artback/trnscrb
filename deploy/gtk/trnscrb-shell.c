@@ -50,6 +50,7 @@ typedef struct {
     GSocketClient *client;
     GSocketConnection *connection;
     GDataInputStream *in;
+    guint reconnect_id;
     char socket_path[512];
     char *state;
     /* Spec values (fall back to the #defines when the file is absent). */
@@ -298,7 +299,10 @@ static void apply_state(Shell *shell, const char *state) {
     shell->state = g_strdup(state ? state : "idle");
 
     /* HUD pill updates only (the main window no longer exists). */
-    gtk_widget_set_visible(shell->hud, strcmp(shell->state, "dictating") == 0);
+    gboolean dictating = strcmp(shell->state, "dictating") == 0;
+    gtk_widget_set_visible(shell->hud, dictating);
+    if (dictating)
+        gtk_window_present(GTK_WINDOW(shell->hud));
     if (shell->hud_label) {
         const char *human = shell->s_idle;
         if (strcmp(shell->state, "recording") == 0) human = shell->s_recording;
@@ -306,9 +310,12 @@ static void apply_state(Shell *shell, const char *state) {
         else if (strcmp(shell->state, "transcribing") == 0) human = shell->s_transcribing;
         gtk_label_set_text(GTK_LABEL(shell->hud_label), human);
     }
-    if (strcmp(shell->state, "dictating") == 0 && !shell->hud_is_layer)
+    if (dictating && !shell->hud_is_layer)
         position_hud(shell);
 }
+
+static void connect_daemon(Shell *shell);
+static void schedule_reconnect(Shell *shell);
 
 static gboolean on_incoming(GSocket *socket, GIOCondition condition, gpointer user_data) {
     Shell *shell = user_data;
@@ -323,7 +330,11 @@ static gboolean on_incoming(GSocket *socket, GIOCondition condition, gpointer us
                 && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK);
             if (error) g_error_free(error);
             if (would_block) break;
-            return G_SOURCE_REMOVE;  // EOF or a real error: the connection is gone
+            /* EOF or a real error: the daemon restarted or died. The
+             * shell is a long-running service, so re-subscribe once the
+             * socket comes back instead of staying deaf forever. */
+            schedule_reconnect(shell);
+            return G_SOURCE_REMOVE;
         }
 
         char *state = json_field(line, "state");
@@ -358,6 +369,7 @@ static void connect_daemon(Shell *shell) {
         fprintf(stderr, "trnscrb-shell: daemon connect failed (%s): %s\n",
                 shell->socket_path, error ? error->message : "unknown");
         if (error) g_error_free(error);
+        schedule_reconnect(shell);
         return;
     }
 
@@ -371,6 +383,24 @@ static void connect_daemon(Shell *shell) {
 
     send_command(shell, "{\"cmd\":\"subscribe\"}");
     send_command(shell, "{\"cmd\":\"status\"}");
+}
+
+static gboolean reconnect_daemon(gpointer user_data) {
+    Shell *shell = user_data;
+    shell->reconnect_id = 0;
+    connect_daemon(shell);
+    return G_SOURCE_REMOVE;
+}
+
+static void schedule_reconnect(Shell *shell) {
+    if (shell->connection) {
+        g_clear_object(&shell->connection);
+    }
+    if (shell->in) {
+        g_clear_object(&shell->in);
+    }
+    if (shell->reconnect_id == 0)
+        shell->reconnect_id = g_timeout_add_seconds(2, reconnect_daemon, shell);
 }
 
 /* Button callbacks: no-op — the main window no longer exists.

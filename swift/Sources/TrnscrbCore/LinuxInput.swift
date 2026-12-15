@@ -236,8 +236,8 @@ public enum LinuxInjector {
             defer { try? FileManager.default.removeItem(at: tmp) }
 
             let clip = shell(
-                "if command -v wl-copy >/dev/null 2>&1; then timeout 5 wl-copy < \(q(tmp.path)) 2>/dev/null; "
-                + "elif command -v xclip >/dev/null 2>&1; then timeout 5 xclip -selection clipboard < \(q(tmp.path)) 2>/dev/null; "
+                "if command -v wl-copy >/dev/null 2>&1; then timeout 5 wl-copy --paste-once < \(q(tmp.path)) 2>/dev/null; "
+                + "elif command -v xclip >/dev/null 2>&1; then timeout 5 xclip -selection clipboard -loops 1 < \(q(tmp.path)) 2>/dev/null; "
                 + "else exit 1; fi")
             if clip {
                 TrnscrbLog.shared.info("Injector: clipboard set")
