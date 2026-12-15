@@ -79,10 +79,15 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         // If zero EV_KEY events are seen after a short wait, fall back to
         // scanning all other event nodes (covers vicinae, snippet injectors,
         // etc. — any tool that forwards key events to a virtual event node).
-        let hasActivity = try? scanForKeyEvents(timeoutMs: 2000) ?? false
+        let hasActivity: Bool
+        do {
+            hasActivity = try scanForKeyEvents(timeoutMs: 2000)
+        } catch {
+            hasActivity = false
+        }
         if !hasActivity {
-            if let altFd = scanAllDevicesForKeys(keyCode, mods: mods,
-                                                  keyName: evdevKeyName(keyCode)) {
+            if let altFd = Self.scanAllDevicesForKeys(keyCode, mods: mods,
+                                                      keyName: Self.evdevKeyName(keyCode)) {
                 TrnscrbLog.shared.info(
                     "PTT: falling back to device \(altFd), key \(keyCode) mods 0x\(String(mods, radix: 16))")
                 fd = altFd
@@ -281,7 +286,8 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
             return s
         }()
 
-        let candidates: Set<UInt16> = modSet.union([keyCode as UInt16])
+        let candidates: Set<UInt16> = modSet.union(
+            keyCode < 256 ? [UInt16(keyCode)] : [])
 
         for name in entries.sorted() where name.hasPrefix("event") {
             let path = "/dev/input/\(name)"
