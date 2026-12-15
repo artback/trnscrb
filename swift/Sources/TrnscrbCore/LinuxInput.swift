@@ -165,13 +165,19 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         return (UInt32(code), mods)
     }
 
+    private static let letterKeyCodes: [Character: UInt16] = [
+        "q": 16, "w": 17, "e": 18, "r": 19, "t": 20, "y": 21, "u": 22,
+        "i": 23, "o": 24, "p": 25,
+        "a": 30, "s": 31, "d": 32, "f": 33, "g": 34, "h": 35, "j": 36,
+        "k": 37, "l": 38,
+        "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50,
+    ]
+
     /// evdev key code for a key name: letters, digits, f-keys, common symbols.
     public static func evdevKeyCode(name: String) -> UInt16? {
-        if name.count == 1, let c = name.first, c.isLetter {
-            return UInt16(29 + c.asciiValue! - 96) // KEY_A = 30
-        }
-        if name.count == 1, let c = name.first, c.isNumber, c != "0" {
-            return UInt16(1 + c.wholeNumberValue!) // KEY_1 = 2
+        if name.count == 1, let c = name.first {
+            if let code = letterKeyCodes[c] { return code }
+            if let n = c.wholeNumberValue, n != 0 { return UInt16(1 + n) }
         }
         switch name {
         case "0":                return 11
@@ -180,25 +186,26 @@ public final class LinuxPTTMonitor: @unchecked Sendable {
         case "f7":  return 7;   case "f8":  return 8;   case "f9":  return 9
         case "f10": return 10
         case "f11": return 87;  case "f12": return 88
-        case "f13": return 100; case "f14": return 101; case "f15": return 102
+        case "f13": return 104; case "f14": return 105; case "f15": return 106
         case "space":             return 57
         case "enter", "return":   return 28
         case "tab":               return 15
         case "escape", "esc":     return 1
         case "backspace":         return 14
-        case "insert":            return 115
-        case "up":    return 103;  case "down":  return 116
+        case "insert":            return 110
+        case "delete", "del":     return 111
+        case "up":    return 103;  case "down":  return 108
         case "left":  return 105;  case "right": return 106
         case "comma", ",":        return 51
         case "period", ".":       return 52
-        case "semicolon", ";":    return 46
-        case "quote", "'":        return 47
+        case "semicolon", ";":    return 39
+        case "quote", "apostrophe", "'": return 40
         case "slash", "/":        return 53
-        case "backslash", "\\":   return 73
+        case "backslash", "\\":   return 43
         case "bracketleft", "[":  return 26
         case "bracketright", "]": return 27
-        case "minus", "-":        return 20
-        case "equal", "=":        return 21
+        case "minus", "-":        return 12
+        case "equal", "=":        return 13
         case "grave", "`":        return 41
         default:                  return nil
         }
