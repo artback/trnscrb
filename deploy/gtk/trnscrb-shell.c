@@ -19,8 +19,9 @@
 #include <gtk/gtk.h>
 #include <gio/gunixsocketaddress.h>
 #include <stdio.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
+#include <errno.h>
 #include <dlfcn.h>
 
 /* UISpec.default fallbacks — kept in sync by deploy/ui-parity.sh, which also
@@ -300,14 +301,51 @@ static gboolean init_layer_hud(Shell *shell) {
     return TRUE;
 }
 
+/* gtk4-layer-shell's libwayland shim only intercepts requests when its
+ * wl_proxy_marshal_array_flags / wl_proxy_destroy definitions resolve ahead
+ * of libwayland-client's — i.e. when the library is linked before it or
+ * LD_PRELOADed. We dlopen it after GTK has already loaded libwayland-client,
+ * so gtk_layer_is_supported() reports false on every launch and the HUD
+ * falls back to a plain window. The library's own remedy is LD_PRELOAD,
+ * which a binary cannot set for itself — so relaunch once, with the library
+ * preloaded, and try again. The guard env var makes the relaunch a single
+ * step; when the library is absent the candidates miss and the plain-window
+ * fallback stands. */
+static char *g_argv0 = "trnscrb-shell";
+
+static void relaunch_with_layer_preload(void) {
+    if (g_getenv("TRNSCRB_LAYER_RELAUNCH"))
+        return;
+    const char *candidates[] = {
+        "/usr/lib/libgtk4-layer-shell.so.0",
+        "/usr/lib64/libgtk4-layer-shell.so.0",
+        "/usr/local/lib/libgtk4-layer-shell.so.0",
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(candidates); i++) {
+        if (!g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR))
+            continue;
+        const char *existing = g_getenv("LD_PRELOAD");
+        char *preload = existing && *existing
+            ? g_strdup_printf("%s:%s", existing, candidates[i])
+            : g_strdup(candidates[i]);
+        fprintf(stderr,
+                "trnscrb-shell: layer-shell shim inactive; relaunching with LD_PRELOAD=%s\n",
+                preload);
+        g_setenv("LD_PRELOAD", preload, TRUE);
+        g_setenv("TRNSCRB_LAYER_RELAUNCH", "1", TRUE);
+        g_free(preload);
+        execl("/proc/self/exe", g_argv0, (char *)NULL);
+        fprintf(stderr, "trnscrb-shell: relaunch failed: %s\n", strerror(errno));
+        return; /* one attempt, then fall back to the plain window */
+    }
+}
+
 static void apply_state(Shell *shell, const char *state) {
     g_free(shell->state);
     shell->state = g_strdup(state ? state : "idle");
 
     /* HUD pill updates only (the main window no longer exists). */
     gboolean dictating = strcmp(shell->state, "dictating") == 0;
-    fprintf(stderr, "trnscrb-shell: state -> %s (layer=%d)\n",
-            shell->state, shell->hud_is_layer);
     gtk_widget_set_visible(shell->hud, dictating);
     if (dictating)
         gtk_window_present(GTK_WINDOW(shell->hud));
@@ -519,6 +557,8 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     if (display_is_wayland())
         shell->hud_is_layer = init_layer_hud(shell);
+    if (display_is_wayland() && !shell->hud_is_layer)
+        relaunch_with_layer_preload();
     fprintf(stderr, "trnscrb-shell: wayland=%d layer=%d\n",
             display_is_wayland(), shell->hud_is_layer);
 
@@ -531,6 +571,8 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 0)
+        g_argv0 = argv[0];
     Shell shell = {0};
     shell.state = g_strdup("idle");
     GtkApplication *app = gtk_application_new("com.hivenet.trnscrb", G_APPLICATION_DEFAULT_FLAGS);
