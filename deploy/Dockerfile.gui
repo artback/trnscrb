@@ -23,6 +23,12 @@ RUN swift build -c release --product trnscrb --disable-sandbox \
 COPY deploy/gtk /src/gtk
 RUN cc /src/gtk/trnscrb-shell.c -o /src/gtk/trnscrb-shell \
       $(pkg-config --cflags --libs gtk4) -ldl
+# wp_viewport blocker for the HUD layer surface: Hyprland 0.57 stops
+# presenting anchored layer surfaces that scale via wp_viewport
+# (quickshell#1130). The shell's relaunch adds it to LD_PRELOAD when
+# present; hiding the global makes GDK fall back to set_buffer_scale.
+RUN cc /src/gtk/trnscrb-no-viewport.c -o /src/gtk/trnscrb-no-viewport.so \
+      -shared -fPIC -ldl
 
 FROM swift:6.0.3
 RUN apt-get update \
@@ -33,6 +39,7 @@ COPY --from=build /src/swift/.build/release/trnscrb /usr/local/bin/trnscrb
 COPY --from=build /src/swift/.build/release/trnscrb-daemon /usr/local/bin/trnscrb-daemon
 COPY --from=build /src/swift/.build/release/trnscrb-server /usr/local/bin/trnscrb-server
 COPY --from=build /src/gtk/trnscrb-shell /usr/local/bin/trnscrb-shell
+COPY --from=build /src/gtk/trnscrb-no-viewport.so /usr/local/lib/trnscrb-no-viewport.so
 # The GTK shell's spec fallback: it also reads $XDG_CONFIG_HOME/trnscrb/
 # ui-spec.json, which the daemon writes at startup when missing.
 # The shell dlopens libgtk4-layer-shell at runtime for the HUD pill: on
