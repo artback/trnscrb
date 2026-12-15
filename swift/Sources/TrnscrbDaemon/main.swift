@@ -56,9 +56,12 @@ struct TrnscrbDaemon {
                                           onStart: { engine.startDictation() },
                                           onStop: { engine.stopDictation() })
                 if ptt.start() {
+                    // The scan runs in a background thread; the actual
+                    // reading fd is settled ~10-20 s later.
                     TrnscrbLog.shared.info(
                         "Daemon: evdev PTT armed on \(device), "
-                        + "key \(combo.key) mods 0x\(String(combo.mods, radix: 16))")
+                        + "key \(combo.key) mods 0x\(String(combo.mods, radix: 16)) "
+                        + "(scan in progress)")
                 }
             } else {
                 TrnscrbLog.shared.warning(
