@@ -257,6 +257,13 @@ static gboolean layer_preload_active(void) {
     return g_getenv("TRNSCRB_LAYER_PRELOAD") != NULL;
 }
 
+static char *preload_append(char **list, const char *path) {
+    char *next = g_strdup_printf("%s%s%s", *list, **list ? ":" : "", path);
+    g_free(*list);
+    *list = next;
+    return next;
+}
+
 static void relaunch_with_layer_preload(Shell *shell) {
     if (layer_preload_active() || !display_is_wayland())
         return;
@@ -264,15 +271,29 @@ static void relaunch_with_layer_preload(Shell *shell) {
         "/usr/lib/liblayer-shell-preload.so",
         "/usr/local/lib/liblayer-shell-preload.so",
     };
+    /* The viewport blocker must precede the layer shim in search order:
+     * both hook wl_proxy_marshal_array_flags, and the shim resolves the
+     * real function straight from libwayland, bypassing anything after
+     * itself. (Hyprland 0.57 freezes layer surfaces that scale via
+     * wp_viewport — quickshell#1130; the blocker makes GDK use
+     * wl_surface.set_buffer_scale instead.) */
+    const char *blockers[] = {
+        "/usr/local/lib/trnscrb-no-viewport.so",
+        "/usr/lib/trnscrb-no-viewport.so",
+    };
     for (gsize i = 0; i < G_N_ELEMENTS(candidates); i++) {
         if (!g_file_test(candidates[i], G_FILE_TEST_IS_REGULAR))
             continue;
         const char *existing = g_getenv("LD_PRELOAD");
-        char *preload = existing && *existing
-            ? g_strdup_printf("%s:%s", existing, candidates[i])
-            : g_strdup(candidates[i]);
+        char *preload = g_strdup(existing && *existing ? existing : "");
+        for (gsize b = 0; b < G_N_ELEMENTS(blockers); b++) {
+            if (g_file_test(blockers[b], G_FILE_TEST_IS_REGULAR) &&
+                !g_strstr_len(preload, -1, blockers[b]))
+                preload_append(&preload, blockers[b]);
+        }
+        preload_append(&preload, candidates[i]);
         fprintf(stderr,
-                "trnscrb-shell: relaunching with LD_PRELOAD=%s (layer-shell preload)\n",
+                "trnscrb-shell: relaunching with LD_PRELOAD=%s (layer-shell preloads)\n",
                 preload);
         g_setenv("LD_PRELOAD", preload, TRUE);
         g_setenv("TRNSCRB_LAYER_PRELOAD", "1", TRUE);
