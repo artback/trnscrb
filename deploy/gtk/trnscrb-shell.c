@@ -494,6 +494,19 @@ static void build_css(Shell *shell) {
     g_free(css);
 }
 
+/* TEMP DIAG: HUD lifecycle — find out what destroys the window. */
+static void hud_diag_destroy(GtkWidget *w, gpointer u) {
+    fprintf(stderr, "trnscrb-shell: DIAG hud window destroyed\n");
+}
+static void hud_diag_close_request(GtkWidget *w, gpointer u) {
+    fprintf(stderr, "trnscrb-shell: DIAG hud close-request\n");
+}
+static void hud_diag_visible(GObject *o, GParamSpec *ps, gpointer u) {
+    fprintf(stderr, "trnscrb-shell: DIAG hud visible=%d mapped=%d\n",
+            gtk_widget_get_visible(GTK_WIDGET(o)),
+            gtk_widget_get_mapped(GTK_WIDGET(o)));
+}
+
 static void on_activate(GtkApplication *app, gpointer user_data) {
     Shell *shell = user_data;
     load_spec(shell);
@@ -555,6 +568,12 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_box_append(GTK_BOX(hud_box), dot);
     gtk_box_append(GTK_BOX(hud_box), shell->hud_label);
     gtk_window_set_child(GTK_WINDOW(shell->hud), hud_box);
+
+    /* TEMP DIAG: HUD lifecycle — find out what destroys the window. */
+    g_signal_connect(shell->hud, "destroy", G_CALLBACK(hud_diag_destroy), shell);
+    g_signal_connect(shell->hud, "close-request", G_CALLBACK(hud_diag_close_request), shell);
+    g_signal_connect(shell->hud, "notify::visible", G_CALLBACK(hud_diag_visible), shell);
+
     gtk_widget_set_visible(shell->hud, TRUE); /* TEMP DIAG: map at startup */
 
     if (display_is_wayland())
