@@ -398,7 +398,6 @@ main(int argc, char *argv[]) {
                     draw();
                     wl_surface_commit(st.surface);
                 }
-                }
             }
         }
 

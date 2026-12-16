@@ -16,6 +16,7 @@
  *
  * build: cc trnscrb-shell.c -o trnscrb-shell $(pkg-config --cflags --libs gtk4)
  */
+#define _GNU_SOURCE
 #include <gtk/gtk.h>
 #include <gio/gunixsocketaddress.h>
 #include <stdio.h>
