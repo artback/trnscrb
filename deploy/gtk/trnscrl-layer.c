@@ -369,15 +369,13 @@ main(int argc, char *argv[]) {
     fflush(stderr);
 
     while (1) {
-        fprintf(stderr, "trnscrl-layer: poll\n");
-        fflush(stderr);
+        dprintf(2, "trnscrl-layer: poll\n");
         struct pollfd pfd[2] = {
             { .fd = STDIN_FILENO, .events = POLLIN },
             { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
-        fprintf(stderr, "trnscrl-layer: poll n=%d sock=%d wl=%d\n", n, pfd[0].revents, pfd[1].revents);
-        fflush(stderr);
+        dprintf(2, "trnscrl-layer: poll n=%d sock=%d wl=%d\n", n, pfd[0].revents, pfd[1].revents);
         if (n <= 0) break;
 
         /* Process stdin data (non-blocking read). */
@@ -385,8 +383,9 @@ main(int argc, char *argv[]) {
             char line[256] = {0};
             ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
             int dump_len = (r > 0 && r < 80) ? (int)r : (r > 0 ? 80 : 0);
-            fprintf(stderr, "trnscrl-layer: read r=%zd errno=%d data=\"%.80s\"\n",
-                    r, errno, dump_len, line);
+            dprintf(2, "trnscrl-layer: read r=%zd errno=%d data=\"", r, errno);
+            dprintf(2, "%.*s", dump_len, line);
+            dprintf(2, "\"\n");
             fflush(stderr);
             if (r <= 0) break;
             line[r > 0 ? r : 0] = '\0';
