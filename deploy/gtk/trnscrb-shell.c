@@ -615,6 +615,12 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 int main(int argc, char **argv) {
     if (argc > 0)
         g_argv0 = argv[0];
+    /* Force scale=1 to avoid Hyprland 0.57 freeze on scaled layer
+     * surfaces. Hyprland stops presenting frames after the first
+     * commit when the buffer is scaled (viewport or buffer_scale).
+     * GTK auto-detects display scale (2x on HiDPI) and creates a
+     * scaled buffer — we override to 1 so buffers are unscaled. */
+    setenv("GDK_SCALE", "1", 0);
     Shell shell = {0};
     shell.state = g_strdup("idle");
     GtkApplication *app = gtk_application_new("com.hivenet.trnscrb", G_APPLICATION_DEFAULT_FLAGS);

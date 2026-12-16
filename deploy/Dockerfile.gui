@@ -46,6 +46,8 @@ COPY --from=build /src/gtk/trnscrb-no-viewport.so /usr/local/lib/trnscrb-no-view
 # systems that ship it (Arch: gtk4-layer-shell) the HUD is a layer
 # surface; without it the plain-window fallback applies. Not in the
 # Ubuntu noble base image, so it is intentionally not bundled here.
+# GDK_SCALE=1: avoid Hyprland 0.57 freeze on scaled layer surfaces.
 COPY deploy/gtk/ui-spec.json /usr/local/share/trnscrb/ui-spec.json
 ENV TRNSCRB_CT2_LIB_DIR=/opt/ct2
+ENV GDK_SCALE=1
 ENTRYPOINT ["/usr/local/bin/trnscrb-daemon"]

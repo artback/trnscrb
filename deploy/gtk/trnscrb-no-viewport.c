@@ -24,11 +24,18 @@ wl_proxy_marshal_array_flags(struct wl_proxy *proxy, uint32_t opcode,
                              uint32_t new_version, uint32_t flags,
                              union wl_argument *args, void **new_id);
 
-/* Hyprland 0.57 never re-presents a layer surface that scales its buffer
- * via wp_viewport after the first frame (anchored or not, matching
- * quickshell#1130), so the pill freezes on screen. Blocking the bind of
- * the wp_viewporter global makes GDK fall back to
- * wl_surface.set_buffer_scale, the path waybar uses that Hyprland drives. */
+/* Hyprland 0.57 stops presenting anchored layer surfaces after their
+ * first commit (frame callbacks stop, matching quickshell#1130).
+ * The one working client on that compositor (waybar) is an older GTK
+ * that never binds these globals; hiding them keeps GDK on the
+ * wl_surface.set_buffer_scale path without viewport/presentation/
+ * fractional-scale bookkeeping. */
+static const char *const blocked_globals[] = {
+    "wp_viewporter",
+    "wp_presentation",
+    "wp_fractional_scale_manager",
+};
+
 struct wl_proxy *
 wl_proxy_marshal_array_flags(struct wl_proxy *proxy, uint32_t opcode,
                              const struct wl_interface *new_interface,
@@ -44,12 +51,17 @@ wl_proxy_marshal_array_flags(struct wl_proxy *proxy, uint32_t opcode,
     /* wl_registry.bind is opcode 0; the bound interface arrives as
      * new_interface, so never read args (other opcode-0 requests, e.g.
      * zxdg_output_manager.get_xdg_output, put an object pointer there). */
-    if (opcode == 0 && new_interface && new_interface->name &&
-        strcmp(new_interface->name, "wp_viewporter") == 0) {
-        fprintf(stderr, "trnscrb-no-viewport: blocked wp_viewporter bind\n");
-        if (new_id)
-            *new_id = NULL;
-        return NULL;
+    if (opcode == 0 && new_interface && new_interface->name) {
+        for (unsigned i = 0; i < sizeof(blocked_globals) /
+                                     sizeof(blocked_globals[0]); i++) {
+            if (strcmp(new_interface->name, blocked_globals[i]) == 0) {
+                fprintf(stderr, "trnscrb-no-viewport: blocked %s bind\n",
+                        blocked_globals[i]);
+                if (new_id)
+                    *new_id = NULL;
+                return NULL;
+            }
+        }
     }
     return real(proxy, opcode, new_interface, new_version, flags, args,
                 new_id);
