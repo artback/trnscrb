@@ -27,6 +27,7 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 
 /* UISpec.default fallbacks — kept in sync by deploy/ui-parity.sh, which also
  * enforces that the committed ui-spec.json equals the Swift in-code default. */
@@ -392,7 +393,10 @@ static void apply_state(Shell *shell, const char *state) {
 /* trnscrl-layer subprocess — pure libwayland + SHM HUD pill.
  * Hyprland 0.57 freezes the frame clock on scaled dmabuf layer surfaces.
  * GTK 4.24 always uses dmabuf at scale=2 on HiDPI.
- * trnscrl-layer uses wl_shm at scale=1 — the same approach waybar uses. */
+ * trnscrl-layer uses wl_shm at scale=1 — the same approach waybar uses.
+ *
+ * IPC: trnscrl-layer creates a Unix domain socket; the shell connects to it.
+ * No stdin pipe needed — avoids all fork/exec stdin inheritance issues. */
 
 static int
 spawn_trnscrl_layer(Shell *shell) {
@@ -405,60 +409,40 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     
-    /* Create a FIFO for IPC. Child opens it for reading (O_RDONLY);
-     * parent opens it for writing (O_WRONLY).
-     * Use O_NONBLOCK on both to avoid deadlock during setup. */
-    const char *fifo_path = "/tmp/.trnscrl-pipe";
-    unlink(fifo_path);
-    if (mkfifo(fifo_path, 0666) != 0) {
-        fprintf(stderr, "trnscrb-shell: mkfifo() failed: %s\n", strerror(errno));
-        return -1;
-    }
+    const char *sock_path = "/tmp/.trnscrl-sock";
+    unlink(sock_path);
     
+    /* Fork + exec with --socket-path argument.
+     * No stdin pipe, no FIFO, no fd inheritance tricks. */
     pid_t pid = fork();
     if (pid < 0) {
         perror("trnscrb-shell: fork");
-        unlink(fifo_path);
         return -1;
     }
     if (pid == 0) {
-        /* Child: open FIFO for reading. Use O_NONBLOCK to avoid deadlock.
-         * After connect, reopen for reading with blocking semantics. */
-        int fd = open(fifo_path, O_RDONLY | O_NONBLOCK);
-        if (fd < 0) {
-            perror("trnscrb-shell: open fifo (child)");
-            _exit(1);
-        }
-        /* Reopen for reading with blocking semantics.
-         * Close old fd and reopen — the writer side is connected now. */
-        close(fd);
-        fd = open(fifo_path, O_RDONLY);
-        if (fd < 0) {
-            perror("trnscrb-shell: open fifo (child retry)");
-            _exit(1);
-        }
-        if (fd != STDIN_FILENO) {
-            dup2(fd, STDIN_FILENO);
-            close(fd);
-        }
-        unlink(fifo_path);
-        execv(layer_bin, (char *const[]) { (char *)layer_bin, NULL });
+        execl(layer_bin, "trnscrl-layer",
+              "--socket-path", sock_path, NULL);
         perror("trnscrb-shell: exec trnscrl-layer");
         _exit(1);
     }
-    /* Parent: open FIFO for writing (O_WRONLY, blocking).
-     * Blocks until child opens for reading, which blocks until
-     * parent opens for writing. This is a synchronized handshake. */
-    shell->layer_pipe = open(fifo_path, O_WRONLY);
-    if (shell->layer_pipe < 0) {
-        fprintf(stderr, "trnscrb-shell: open FIFO for writing failed: %s\n", strerror(errno));
-        kill(pid, SIGKILL);
-        unlink(fifo_path);
-        return -1;
+    
+    /* Parent: wait for the socket to appear, then connect. */
+    int retries = 50; /* 5 seconds max */
+    while (retries-- > 0) {
+        struct timespec ts = { .tv_nsec = 100 * 1000000L }; /* 100ms */
+        nanosleep(&ts, NULL);
+        int fd = open(sock_path, O_WRONLY);
+        if (fd >= 0) {
+            shell->layer_pipe = fd;
+            fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d, sock=%d)\n",
+                    pid, fd);
+            return 0;
+        }
     }
-    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d, pipe=%d)\n",
-            pid, shell->layer_pipe);
-    return 0;
+    
+    fprintf(stderr, "trnscrb-shell: trnscrl-layer socket never appeared\n");
+    kill(pid, SIGKILL);
+    return -1;
 }
 
 static void

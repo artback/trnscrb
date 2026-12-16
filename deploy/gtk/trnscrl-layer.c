@@ -5,14 +5,13 @@
  * This program uses wl_shm at scale=1 — the same approach waybar
  * uses, which works reliably on Hyprland 0.57+.
  *
- * Protocol (stdin, line-delimited):
- *   state <0|1> [label]
- *     0 = idle, 1 = dictating. Optional label for recording text.
- *
- * Deployment: standalone binary, no GTK, no CTranslate2.
+ * IPC via Unix socket (created at /tmp/.trnscrl-sock, controlled
+ * by --socket-path N argument or default). Shell connects to this
+ * socket and sends newline-delimited "state <0|1> [label]" messages.
  */
 
 #define _GNU_SOURCE
+#include <arpa/inet.h>
 #include <cairo/cairo.h>
 #include <fcntl.h>
 #include <math.h>
@@ -22,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -44,255 +44,311 @@ static struct {
     struct wl_shm               *shm;
     struct wl_surface           *surface;
     struct zwlr_layer_surface_v1 *layer_surface;
-    struct wl_buffer            *buffer;
     struct wl_shm_pool          *pool;
-    void                        *shm_data;
-    int                          shm_fd;
-    cairo_surface_t             *cairo_surface;
+    struct wl_buffer            *buffer;
     cairo_t                     *cairo;
+    cairo_surface_t             *cairo_surface;
+    int                          shm_fd;
+    int                          sock_fd;          /* IPC socket */
+    char                        *label;
     int                          state;
+    int                          pulse;
     int                          width;
     int                          height;
-    bool                         configured;
-    char                        *label;
-    double                       pulse;
-} st = {0};
+} st;
 
-/* ── Frame callback (removed — causes commit loops on Hyprland) ─
- *
- * The frame_done callback fires immediately after the first commit
- * (Hyprland sends configure events synchronously). Inside frame_done
- * we commit again → another configure → infinite commit loop.
- * The main loop redraws on state change; no frame callback needed.
- */
+/* --- wl_shm --------------------------------------------------------------- */
 
-/* ── Layer surface ──────────────────────────────────────────── */
+static void shm_format_handler(void *data, struct wl_shm *shm,
+                                uint32_t format) { }
+static const struct wl_shm_listener shm_listener = { shm_format_handler };
 
-static void
-layer_configure(void *d, struct zwlr_layer_surface_v1 *ls,
-                uint32_t serial, uint32_t w, uint32_t h)
-{
-    (void)d; (void)ls;
-    st.width = w; st.height = h; st.configured = true;
-    zwlr_layer_surface_v1_ack_configure(ls, serial);
-}
+/* --- wl_output ------------------------------------------------------------ */
 
-static void
-layer_closed(void *d, struct zwlr_layer_surface_v1 *ls)
-{
-    (void)d; (void)ls;
-    /* Will be recreated on next roundtrip if needed. */
-}
-
-static const struct zwlr_layer_surface_v1_listener layer_listener = {
-    .configure = layer_configure,
-    .closed    = layer_closed,
+static void output_geometry_handler(void *data, struct wl_output *output,
+                                     int32_t x, int32_t y,
+                                     int32_t phys_width, int32_t phys_height,
+                                     int32_t subpixel, const char *make,
+                                     const char *model, int32_t transform) { }
+static void output_mode_handler(void *data, struct wl_output *output,
+                                 uint32_t flags, int32_t width,
+                                 int32_t height, int32_t refresh) { }
+static void output_done_handler(void *data, struct wl_output *output) { }
+static void output_scale_handler(void *data, struct wl_output *output,
+                                  int32_t scale) { }
+static void output_name_handler(void *data, struct wl_output *output,
+                                 const char *name) { }
+static void output_description_handler(void *data, struct wl_output *output,
+                                        const char *desc) { }
+static const struct wl_output_listener output_listener = {
+    .geometry    = output_geometry_handler,
+    .mode        = output_mode_handler,
+    .done        = output_done_handler,
+    .scale       = output_scale_handler,
+    .name        = output_name_handler,
+    .description = output_description_handler,
 };
 
-/* ── SHM buffer ─────────────────────────────────────────────── */
+/* --- wl_registry ---------------------------------------------------------- */
 
-static int
-create_shm_buffer(void)
-{
+static void registry_global_handler(void *data, struct wl_registry *reg,
+                                      uint32_t id, const char *iface,
+                                      uint32_t version) {
+    if (strcmp(iface, "wl_compositor") == 0 && !st.compositor)
+        st.compositor = wl_registry_bind(reg, id, &wl_compositor_interface, 4);
+    else if (strcmp(iface, "zwlr_layer_shell_v1") == 0 && !st.layer_shell)
+        st.layer_shell = wl_registry_bind(reg, id, &zwlr_layer_shell_v1_interface, 1);
+    else if (strcmp(iface, "wl_shm") == 0 && !st.shm)
+        st.shm = wl_registry_bind(reg, id, &wl_shm_interface, 1);
+    else if (strcmp(iface, "wl_output") == 0 && !st.output) {
+        st.output = wl_registry_bind(reg, id, &wl_output_interface, 4);
+        wl_output_add_listener(st.output, &output_listener, NULL);
+    }
+}
+static void registry_global_remove_handler(void *data, struct wl_registry *reg,
+                                             uint32_t name) { }
+static const struct wl_registry_listener registry_listener = {
+    .global        = registry_global_handler,
+    .global_remove = registry_global_remove_handler,
+};
+
+/* --- frame callback (for initial sync) ------------------------------------ */
+
+static void frame_done_handler(void *data, struct wl_callback *cb, uint32_t time) {
+    wl_callback_destroy(cb);
+}
+static const struct wl_callback_listener frame_listener = {
+    .done = frame_done_handler,
+};
+
+/* --- layer surface -------------------------------------------------------- */
+
+static void layer_configure_handler(void *data,
+                                     struct zwlr_layer_surface_v1 *surface,
+                                     uint32_t serial, uint32_t w, uint32_t h) {
+    st.width  = w;
+    st.height = h;
+    zwlr_layer_surface_v1_ack_configure(surface, serial);
+}
+static void layer_closed_handler(void *data,
+                                  struct zwlr_layer_surface_v1 *surface) {
+    zwlr_layer_surface_v1_destroy(surface);
+    st.surface = NULL;
+}
+static const struct zwlr_layer_surface_v1_listener layer_listener = {
+    .configure = layer_configure_handler,
+    .closed    = layer_closed_handler,
+};
+
+/* --- drawing -------------------------------------------------------------- */
+
+static void *alloc_shm_buffer(size_t size) {
+    void *ptr = memfd_create("trnscrl", 0);
+    if (ptr == MAP_FAILED) {
+        perror("trnscrl-layer: memfd_create");
+        return NULL;
+    }
+    if (ftruncate(ptr, size) < 0) {
+        perror("trnscrl-layer: ftruncate");
+        return NULL;
+    }
+    return ptr;
+}
+
+static void draw(void) {
+    /* Recreate buffer when dimensions changed. */
+    size_t stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, st.width);
+    size_t size   = stride * st.height;
+
+    if (st.buffer)      wl_buffer_destroy(st.buffer);
+    if (st.pool)        wl_shm_pool_destroy(st.pool);
     if (st.shm_fd >= 0) close(st.shm_fd);
-    if (st.pool)         wl_shm_pool_destroy(st.pool);
-    if (st.buffer)       wl_buffer_destroy(st.buffer);
     if (st.cairo_surface) cairo_surface_destroy(st.cairo_surface);
     if (st.cairo)         cairo_destroy(st.cairo);
 
-    int stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, PILL_W);
-    int size   = stride * PILL_H;
+    int *ptr = alloc_shm_buffer(size);
+    if (!ptr) return;
+    st.shm_fd = ptr;
 
-    st.shm_fd = memfd_create("trnscrl", 0);
-    if (st.shm_fd < 0) {
-        st.shm_fd = open("/dev/zero", O_RDWR | O_CLOEXEC);
-        if (st.shm_fd < 0) return -1;
-    }
-    ftruncate(st.shm_fd, size);
-    st.shm_data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
-                       st.shm_fd, 0);
+    st.pool = wl_shm_create_pool(st.shm, st.shm_fd, size);
+    st.buffer = wl_shm_pool_create_buffer(st.pool, 0, st.width, st.height,
+                                           stride, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(st.pool);
+    st.pool = NULL;
 
-    st.pool  = wl_shm_create_pool(st.shm, st.shm_fd, size);
-    st.buffer = wl_shm_pool_create_buffer(st.pool, 0,
-                                          PILL_W, PILL_H, stride,
-                                          WL_SHM_FORMAT_ARGB8888);
     st.cairo_surface = cairo_image_surface_create_for_data(
-        st.shm_data, CAIRO_FORMAT_ARGB32, PILL_W, PILL_H, stride);
+            ptr, CAIRO_FORMAT_ARGB32, st.width, st.height, stride);
     st.cairo = cairo_create(st.cairo_surface);
 
-    return 0;
-}
-
-/* ── Drawing ────────────────────────────────────────────────── */
-
-static void
-draw(void)
-{
-    if (!st.cairo) return;
-
-    /* Background: fully transparent dark pill. */
-    cairo_set_source_rgba(st.cairo, 0.0, 0.0, 0.0, 0.85);
-    cairo_set_operator(st.cairo, CAIRO_OPERATOR_SOURCE);
+    /* Clear. */
+    cairo_set_source_rgba(st.cairo, 0, 0, 0, 0);
     cairo_paint(st.cairo);
 
-    /* Pill shape: rounded rect. */
-    double cx = PILL_W / 2.0;
-    double cy = PILL_H / 2.0;
-    double rx = 18.0;
-    double ry = 18.0;
-    double bx = 10.0;
-    double by = 5.0;
-    double bw = PILL_W - 20.0;
-    double bh = PILL_H - 10.0;
+    /* Pill background. */
+    double radius = 12.0;
+    double margin = 2.0;
+    double pill_l = margin;
+    double pill_t = (st.height - PILL_H) / 2.0;
+    double pill_r = st.width - margin;
+    double pill_b = pill_t + PILL_H;
 
-    cairo_move_to(st.cairo, bx, by + ry);
-    cairo_line_to(st.cairo, bx, cy);
-    cairo_arc(st.cairo, bx + rx, by + ry, rx, 1.0 * M_PI, 1.5 * M_PI);
-    cairo_line_to(st.cairo, cx + bw/2.0, by);
-    cairo_arc(st.cairo, bx + bw, by + ry, rx, 1.5 * M_PI, 2.0 * M_PI);
-    cairo_line_to(st.cairo, cx + bw/2.0, by + bh);
-    cairo_arc(st.cairo, bx + bw, cy + bh - ry, rx, 0.0, 0.5 * M_PI);
-    cairo_line_to(st.cairo, bx, cy + bh);
-    cairo_arc(st.cairo, bx + rx, cy + bh - ry, rx, 0.5 * M_PI, 1.0 * M_PI);
+    /* Background color — dark pill. */
+    cairo_set_source_rgba(st.cairo, 0.12, 0.12, 0.12, 1.0);
+    cairo_move_to(st.cairo, pill_l + radius, pill_t);
+    cairo_line_to(st.cairo, pill_r - radius, pill_t);
+    cairo_arc(st.cairo, pill_r - radius, pill_t + radius, radius, -M_PI_2, 0);
+    cairo_line_to(st.cairo, pill_r, pill_b - radius);
+    cairo_arc(st.cairo, pill_r - radius, pill_b - radius, radius, 0, M_PI_2);
+    cairo_line_to(st.cairo, pill_l + radius, pill_b);
+    cairo_arc(st.cairo, pill_l + radius, pill_b - radius, radius, M_PI_2, M_PI);
+    cairo_line_to(st.cairo, pill_l, pill_t + radius);
+    cairo_arc(st.cairo, pill_l + radius, pill_t + radius, radius, M_PI, M_PI_2);
     cairo_close_path(st.cairo);
     cairo_fill(st.cairo);
 
+    /* Dot indicator. */
+    double dot_x = pill_l + 24.0;
+    double dot_y = pill_t + PILL_H / 2.0;
+    cairo_set_source_rgba(st.cairo, 0.9, 0.15, 0.15, 1.0);
+    cairo_arc(st.cairo, dot_x, dot_y, 4.0, 0, M_PI * 2);
+    cairo_fill(st.cairo);
+
+    /* Label. */
+    cairo_set_source_rgba(st.cairo, 1.0, 1.0, 1.0, 1.0);
+    cairo_select_font_face(st.cairo, "Inter, sans-serif",
+                           CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(st.cairo, 14.0);
+    double label_y = pill_t + PILL_H / 2.0 + 5.0;
+    double label_x = pill_l + 40.0;
+    const char *text;
     if (st.state == ST_DICTATING) {
-        /* Pulsing dot (left) */
-        double dot = 0.3 + 0.7 * (0.5 + 0.5 * cos(st.pulse));
-        cairo_set_source_rgba(st.cairo, 0.85, 0.12, 0.12, dot);
-        cairo_arc(st.cairo, 28, cy, 5.0, 0, 2 * M_PI);
-        cairo_fill(st.cairo);
-
-        /* Label text */
-        cairo_set_source_rgba(st.cairo, 1.0, 1.0, 1.0, 0.9);
-        cairo_select_font_face(st.cairo, "Inter, sans-serif",
-                               CAIRO_FONT_SLANT_NORMAL,
-                               CAIRO_FONT_WEIGHT_NORMAL);
-        cairo_set_font_size(st.cairo, 14.0);
-        cairo_move_to(st.cairo, 42, cy + 5);
-        const char *txt = st.label ? st.label : "recording…";
-        cairo_show_text(st.cairo, txt);
+        if (st.label && st.label[0])
+            text = st.label;
+        else
+            text = "listening";
     } else {
-        /* Small dot (left, dim) */
-        cairo_set_source_rgba(st.cairo, 0.4, 0.4, 0.4, 0.5);
-        cairo_arc(st.cairo, 28, cy, 4.0, 0, 2 * M_PI);
-        cairo_fill(st.cairo);
-
-        /* Brand text */
-        cairo_set_source_rgba(st.cairo, 0.6, 0.6, 0.6, 0.7);
-        cairo_select_font_face(st.cairo, "Inter, sans-serif",
-                               CAIRO_FONT_SLANT_NORMAL,
-                               CAIRO_FONT_WEIGHT_NORMAL);
-        cairo_set_font_size(st.cairo, 13.0);
-        cairo_move_to(st.cairo, 42, cy + 4);
-        cairo_show_text(st.cairo, "trnscrb");
+        text = "idle";
     }
+    cairo_show_text(st.cairo, text);
+
+    /* Commit surface. */
+    wl_surface_attach(st.surface, st.buffer, 0, 0);
+    wl_surface_damage_buffer(st.surface, 0, 0, INT32_MAX, INT32_MAX);
 }
 
-/* ── Registry ───────────────────────────────────────────────── */
-
-static void
-registry_global(void *d, struct wl_registry *reg,
-                uint32_t id, const char *iface, uint32_t ver)
-{
-    (void)ver;
-    if      (strcmp(iface, wl_compositor_interface.name)   == 0 && !st.compositor)
-        st.compositor = wl_registry_bind(reg, id, &wl_compositor_interface, 4);
-    else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0 && !st.layer_shell)
-        st.layer_shell = wl_registry_bind(reg, id, &zwlr_layer_shell_v1_interface, 4);
-    else if (strcmp(iface, wl_output_interface.name)       == 0 && !st.output)
-        st.output = wl_registry_bind(reg, id, &wl_output_interface, 3);
-    else if (strcmp(iface, wl_shm_interface.name)          == 0 && !st.shm) {
-        st.shm = wl_registry_bind(reg, id, &wl_shm_interface, 1);
-        create_shm_buffer();
-    }
-}
-
-static const struct wl_registry_listener reg_listener = {
-    .global        = registry_global,
-    .global_remove = NULL,
-};
-
-/* ── Main ───────────────────────────────────────────────────── */
+/* --- main ----------------------------------------------------------------- */
 
 int
-main(void)
-{
+main(int argc, char *argv[]) {
+    /* Parse --socket-path argument. */
+    const char *sock_path = "/tmp/.trnscrl-sock";
+    for (int i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "--socket-path=", 14) == 0) {
+            sock_path = argv[i] + 14;
+            break;
+        }
+    }
+
+    /* Connect to Wayland display. */
     st.display = wl_display_connect(NULL);
     if (!st.display) {
-        fprintf(stderr, "trnscrl-layer: cannot connect to Wayland\n");
+        fprintf(stderr, "trnscrl-layer: cannot connect to Wayland display\n");
         return 1;
     }
 
-    struct wl_registry *reg = wl_display_get_registry(st.display);
-    wl_registry_add_listener(reg, &reg_listener, NULL);
+    /* Sync to confirm connection. */
+    struct wl_callback *cb = wl_display_sync(st.display);
+    wl_callback_add_listener(cb, &frame_listener, NULL);
+    wl_display_dispatch(st.display);
     wl_display_roundtrip(st.display);
 
-    if (!st.compositor || !st.layer_shell || !st.output || !st.shm) {
-        fprintf(stderr, "trnscrl-layer: missing required globals\n");
+    /* Bind globals. */
+    struct wl_registry *reg = wl_display_get_registry(st.display);
+    wl_registry_add_listener(reg, &registry_listener, NULL);
+    wl_display_dispatch(st.display);
+    wl_display_roundtrip(st.display);
+
+    if (!st.compositor || !st.layer_shell || !st.shm || !st.output) {
+        fprintf(stderr, "trnscrl-layer: missing required Wayland interface\n");
         return 1;
     }
+
+    /* Create wl_shm pool (dummy, actual pool created in draw()). */
+    wl_shm_add_listener(st.shm, &shm_listener, NULL);
+    wl_display_roundtrip(st.display);
 
     /* Create surface and layer surface. */
     st.surface = wl_compositor_create_surface(st.compositor);
-
-    st.layer_surface = zwlr_layer_shell_v1_get_layer_surface(
-        st.layer_shell, st.surface, st.output,
-        ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "trnscrl");
+    st.layer_surface = zwlr_layer_shell_v1_get_layer_surface(st.layer_shell,
+        st.surface, st.output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "trnscrl");
     zwlr_layer_surface_v1_add_listener(st.layer_surface, &layer_listener, NULL);
-
-    zwlr_layer_surface_v1_set_anchor(st.layer_surface,
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM);
-    zwlr_layer_surface_v1_set_exclusive_zone(st.layer_surface, PILL_H);
-    zwlr_layer_surface_v1_set_margin(st.layer_surface, 0, 0, 20, 0);
     zwlr_layer_surface_v1_set_size(st.layer_surface, PILL_W, PILL_H);
+    zwlr_layer_surface_v1_set_anchor(st.layer_surface,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_HORIZONTAL);
+    zwlr_layer_surface_v1_set_exclusive_zone(st.layer_surface, 0);
+    zwlr_layer_surface_v1_set_margin(st.layer_surface, 0, 0, 0, 0);
+    wl_surface_commit(st.surface);
 
-    /* Flush all binding + setup requests, then wait for the configure. */
-    wl_display_flush(st.display);
-
-    while (!st.configured) {
-        while (wl_display_prepare_read(st.display) != 0)
-            wl_display_dispatch_pending(st.display);
-        wl_display_read_events(st.display);
-        wl_display_dispatch_pending(st.display);
+    /* Wait for initial configure. */
+    wl_display_roundtrip(st.display);
+    if (st.width == 0 || st.height == 0) {
+        fprintf(stderr, "trnscrl-layer: no layer surface size\n");
+        return 1;
     }
 
-    /* Commit once — compositor will handle the rest. */
+    /* Initial draw. */
     draw();
     wl_surface_commit(st.surface);
 
-    fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
+    /* Set up IPC socket. */
+    unlink(sock_path);
+    st.sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (st.sock_fd < 0) {
+        perror("trnscrl-layer: socket");
+        return 1;
+    }
+    struct sockaddr_un addr = { .sun_family = AF_UNIX };
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
+    if (bind(st.sock_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        perror("trnscrl-layer: bind");
+        close(st.sock_fd);
+        return 1;
+    }
+    if (listen(st.sock_fd, 4) < 0) {
+        perror("trnscrl-layer: listen");
+        close(st.sock_fd);
+        return 1;
+    }
+
+    fprintf(stderr, "trnscrl-layer: HUD layer ready, sock=%d\n", st.sock_fd);
     fflush(stderr);
 
-    /* Main loop: poll on Wayland fd + stdin pipe, commit only on state change. */
-    st.pulse = 0;
-    
-    /* Set stdin to non-blocking so we don't block on read(). */
-    fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
-    
+    /* Main loop: poll on Wayland fd + socket fd, commit only on state change. */
+    st.state  = ST_IDLE;
+    st.label  = NULL;
+    st.pulse  = 0;
+
     int wayland_fd = wl_display_get_fd(st.display);
-    
+
     while (1) {
         struct pollfd pfd[2] = {
-            { .fd = STDIN_FILENO, .events = POLLIN },
+            { .fd = st.sock_fd,   .events = POLLIN },
             { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
         if (n <= 0) break;
 
-        /* Process stdin data (non-blocking read). */
+        /* Process socket data. */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256];
-            ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
-            if (r <= 0) goto done;
+            ssize_t r = recv(st.sock_fd, line, sizeof(line) - 1, 0);
+            if (r <= 0) break;
             line[r > 0 ? r : 0] = '\0';
-            
+
             /* Strip newline. */
             char *nl = strchr(line, '\n');
             if (nl) *nl = '\0';
-            
+
             int s;
             if (sscanf(line, "state %d", &s) >= 1) {
                 if (s != st.state) {
@@ -313,7 +369,7 @@ main(void)
                 }
             }
         }
-        
+
         /* Process Wayland events. */
         if (pfd[1].revents & (POLLIN | POLLHUP)) {
             while (wl_display_prepare_read(st.display) != 0)
@@ -322,9 +378,6 @@ main(void)
             wl_display_dispatch_pending(st.display);
         }
     }
-
-done:
-cleanup:
 
     /* Cleanup. */
     if (st.cairo)         cairo_destroy(st.cairo);
@@ -338,6 +391,8 @@ cleanup:
     if (st.shm)           wl_shm_destroy(st.shm);
     if (st.layer_shell)   zwlr_layer_shell_v1_destroy(st.layer_shell);
     if (st.compositor)    wl_compositor_destroy(st.compositor);
+    if (st.sock_fd >= 0)  close(st.sock_fd);
+    unlink(sock_path);
     wl_display_disconnect(st.display);
     return 0;
 }
