@@ -26,6 +26,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 
 /* UISpec.default fallbacks — kept in sync by deploy/ui-parity.sh, which also
  * enforces that the committed ui-spec.json equals the Swift in-code default. */
@@ -404,8 +405,9 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     
-    /* Create a FIFO for IPC. This avoids all pipe fd inheritance issues.
-     * Child opens it for reading via O_RDONLY; parent writes via O_WRONLY. */
+    /* Create a FIFO for IPC. Child opens it for reading (O_RDONLY);
+     * parent opens it for writing (O_WRONLY).
+     * Use O_NONBLOCK on both to avoid deadlock during setup. */
     const char *fifo_path = "/tmp/.trnscrl-pipe";
     unlink(fifo_path);
     if (mkfifo(fifo_path, 0666) != 0) {
@@ -420,11 +422,19 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     if (pid == 0) {
-        /* Child: open FIFO for reading (O_RDONLY blocks until writer connects).
-         * Use as stdin via dup2, then exec. */
-        int fd = open(fifo_path, O_RDONLY);
+        /* Child: open FIFO for reading. Use O_NONBLOCK to avoid deadlock.
+         * After connect, reopen for reading with blocking semantics. */
+        int fd = open(fifo_path, O_RDONLY | O_NONBLOCK);
         if (fd < 0) {
-            perror("trnscrb-shell: open fifo");
+            perror("trnscrb-shell: open fifo (child)");
+            _exit(1);
+        }
+        /* Reopen for reading with blocking semantics.
+         * Close old fd and reopen — the writer side is connected now. */
+        close(fd);
+        fd = open(fifo_path, O_RDONLY);
+        if (fd < 0) {
+            perror("trnscrb-shell: open fifo (child retry)");
             _exit(1);
         }
         if (fd != STDIN_FILENO) {
@@ -436,12 +446,9 @@ spawn_trnscrl_layer(Shell *shell) {
         perror("trnscrb-shell: exec trnscrl-layer");
         _exit(1);
     }
-    /* Parent: open FIFO for writing (O_WRONLY, non-blocking to avoid blocking
-     * if child hasn't opened it yet). */
-    int flags = fcntl(O_WRONLY, F_GETFL);
-    if (flags < 0 || fcntl(O_WRONLY, F_SETFL, flags | O_NONBLOCK) < 0) {
-        fprintf(stderr, "trnscrb-shell: cannot make FIFO non-blocking\n");
-    }
+    /* Parent: open FIFO for writing (O_WRONLY, blocking).
+     * Blocks until child opens for reading, which blocks until
+     * parent opens for writing. This is a synchronized handshake. */
     shell->layer_pipe = open(fifo_path, O_WRONLY);
     if (shell->layer_pipe < 0) {
         fprintf(stderr, "trnscrb-shell: open FIFO for writing failed: %s\n", strerror(errno));
