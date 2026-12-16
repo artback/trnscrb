@@ -620,7 +620,7 @@ int main(int argc, char **argv) {
      * commit when the buffer is scaled (viewport or buffer_scale).
      * GTK auto-detects display scale (2x on HiDPI) and creates a
      * scaled buffer — we override to 1 so buffers are unscaled. */
-    setenv("GDK_SCALE", "1", 0);
+    setenv("GDK_SCALE", "1", 1);
     Shell shell = {0};
     shell.state = g_strdup("idle");
     GtkApplication *app = gtk_application_new("com.hivenet.trnscrb", G_APPLICATION_DEFAULT_FLAGS);
