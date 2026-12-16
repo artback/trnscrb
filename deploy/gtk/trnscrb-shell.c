@@ -65,6 +65,7 @@ typedef struct {
     char *state;
     /* trnscrl-layer subprocess (pure libwayland + SHM HUD pill). */
     int layer_pipe;        /* write end of pipe to child stdin */
+    int layer_daemon_state; /* last daemon state sent to child (-1 = unset) */
     /* Spec values (fall back to the #defines when the file is absent). */
     gboolean hud_is_layer;
     double hud_width;
@@ -450,8 +451,12 @@ send_layer_state(Shell *shell, const char *daemon_state) {
     
     /* trnscrl-layer protocol: "state <0|1> [label]" */
     gboolean dictating = strcmp(daemon_state, "dictating") == 0;
+    int new_state = dictating ? 1 : 0;
+    if (new_state == shell->layer_daemon_state) return;
+    shell->layer_daemon_state = new_state;
+    
     char line[256];
-    snprintf(line, sizeof(line), "state %d\n", dictating ? 1 : 0);
+    snprintf(line, sizeof(line), "state %d\n", new_state);
     
     ssize_t n = write(shell->layer_pipe, line, strlen(line));
     if (n < 0) {
@@ -731,7 +736,7 @@ int main(int argc, char **argv) {
      * GTK auto-detects display scale (2x on HiDPI) and creates a
      * scaled buffer — we override to 1 so buffers are unscaled. */
     setenv("GDK_SCALE", "1", 1);
-    Shell shell = { .layer_pipe = -1 };
+    Shell shell = { .layer_pipe = -1, .layer_daemon_state = -1 };
     shell.state = g_strdup("idle");
     GtkApplication *app = gtk_application_new("com.hivenet.trnscrb", G_APPLICATION_DEFAULT_FLAGS);
     shell.app = app;
