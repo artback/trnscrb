@@ -404,34 +404,51 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     
-    /* Create pipe: child reads from pipefd[0], parent writes to pipefd[1]. */
-    int pipefd[2];
-    if (pipe(pipefd) != 0) {
-        fprintf(stderr, "trnscrb-shell: pipe() failed: %s\n", strerror(errno));
+    /* Create a FIFO for IPC. This avoids all pipe fd inheritance issues.
+     * Child opens it for reading via O_RDONLY; parent writes via O_WRONLY. */
+    const char *fifo_path = "/tmp/.trnscrl-pipe";
+    unlink(fifo_path);
+    if (mkfifo(fifo_path, 0666) != 0) {
+        fprintf(stderr, "trnscrb-shell: mkfifo() failed: %s\n", strerror(errno));
         return -1;
     }
     
     pid_t pid = fork();
     if (pid < 0) {
         perror("trnscrb-shell: fork");
-        close(pipefd[0]);
-        close(pipefd[1]);
+        unlink(fifo_path);
         return -1;
     }
     if (pid == 0) {
-        /* Child: close write end, clear CLOEXEC on read end, exec.
-         * The pipe read end fd is passed via --stdin-fd N. */
-        close(pipefd[1]);
-        fcntl(pipefd[0], F_SETFD, 0); /* clear CLOEXEC so it survives exec */
-        char fdstr[16];
-        snprintf(fdstr, sizeof(fdstr), "%d", pipefd[0]);
-        execl(layer_bin, "trnscrl-layer", "--stdin-fd", fdstr, NULL);
+        /* Child: open FIFO for reading (O_RDONLY blocks until writer connects).
+         * Use as stdin via dup2, then exec. */
+        int fd = open(fifo_path, O_RDONLY);
+        if (fd < 0) {
+            perror("trnscrb-shell: open fifo");
+            _exit(1);
+        }
+        if (fd != STDIN_FILENO) {
+            dup2(fd, STDIN_FILENO);
+            close(fd);
+        }
+        unlink(fifo_path);
+        execv(layer_bin, (char *const[]) { (char *)layer_bin, NULL });
         perror("trnscrb-shell: exec trnscrl-layer");
         _exit(1);
     }
-    /* Parent: close read end, keep write end. */
-    close(pipefd[0]);
-    shell->layer_pipe = pipefd[1];
+    /* Parent: open FIFO for writing (O_WRONLY, non-blocking to avoid blocking
+     * if child hasn't opened it yet). */
+    int flags = fcntl(O_WRONLY, F_GETFL);
+    if (flags < 0 || fcntl(O_WRONLY, F_SETFL, flags | O_NONBLOCK) < 0) {
+        fprintf(stderr, "trnscrb-shell: cannot make FIFO non-blocking\n");
+    }
+    shell->layer_pipe = open(fifo_path, O_WRONLY);
+    if (shell->layer_pipe < 0) {
+        fprintf(stderr, "trnscrb-shell: open FIFO for writing failed: %s\n", strerror(errno));
+        kill(pid, SIGKILL);
+        unlink(fifo_path);
+        return -1;
+    }
     fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d, pipe=%d)\n",
             pid, shell->layer_pipe);
     return 0;

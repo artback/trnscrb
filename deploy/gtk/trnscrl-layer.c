@@ -217,7 +217,7 @@ static const struct wl_registry_listener reg_listener = {
 /* ── Main ───────────────────────────────────────────────────── */
 
 int
-main(int argc, char *argv[])
+main(void)
 {
     st.display = wl_display_connect(NULL);
     if (!st.display) {
@@ -268,42 +268,24 @@ main(int argc, char *argv[])
 
     /* Main loop: poll on Wayland fd + stdin pipe, commit only on state change. */
     st.pulse = 0;
-    int stdin_fd = STDIN_FILENO;
     
-    /* Parse optional --stdin-fd N argument. */
-    for (int i = 1; i < argc; i++) {
-        if (strncmp(argv[i], "--stdin-fd=", 11) == 0) {
-            stdin_fd = atoi(argv[i] + 11);
-            break;
-        }
-    }
-    
-    /* Set stdin pipe to non-blocking so we don't block on read. */
-    int flags = fcntl(stdin_fd, F_GETFL);
-    fprintf(stderr, "trnscrl-layer: stdin_fd=%d flags=%d nonblock=%d\n", stdin_fd, flags, flags & O_NONBLOCK);
-    fflush(stderr);
-    fcntl(stdin_fd, F_SETFL, O_NONBLOCK);
+    /* Set stdin to non-blocking so we don't block on read(). */
+    fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
     
     int wayland_fd = wl_display_get_fd(st.display);
-    fprintf(stderr, "trnscrl-layer: wayland_fd=%d\n", wayland_fd);
-    fflush(stderr);
     
     while (1) {
         struct pollfd pfd[2] = {
-            { .fd = stdin_fd,    .events = POLLIN },
-            { .fd = wayland_fd,  .events = POLLIN },
+            { .fd = STDIN_FILENO, .events = POLLIN },
+            { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
-        fprintf(stderr, "trnscrl-layer: poll n=%d stdin_revents=0x%x way_revents=0x%x\n", n, pfd[0].revents, pfd[1].revents);
-        fflush(stderr);
         if (n <= 0) break;
 
         /* Process stdin data (non-blocking read). */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256];
-            ssize_t r = read(stdin_fd, line, sizeof(line) - 1);
-            fprintf(stderr, "trnscrl-layer: read returned %zd\n", r);
-            fflush(stderr);
+            ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
             if (r <= 0) goto done;
             line[r > 0 ? r : 0] = '\0';
             
@@ -334,8 +316,6 @@ main(int argc, char *argv[])
         
         /* Process Wayland events. */
         if (pfd[1].revents & (POLLIN | POLLHUP)) {
-            fprintf(stderr, "trnscrl-layer: processing wayland events\n");
-            fflush(stderr);
             while (wl_display_prepare_read(st.display) != 0)
                 wl_display_dispatch_pending(st.display);
             wl_display_read_events(st.display);
