@@ -82,6 +82,10 @@ typedef struct {
     char *s_dictation;
 } Shell;
 
+/* Forward declarations — used by apply_state below. */
+static void send_layer_state(Shell *shell, const char *daemon_state);
+static void close_trnscrl_layer(Shell *shell);
+
 /* Minimal JSON field extraction: the protocol is flat, so a full parser is
  * unnecessary. Returns a newly allocated string or NULL. */
 static char *json_field(const char *json, const char *key) {
@@ -387,10 +391,6 @@ static void apply_state(Shell *shell, const char *state) {
  * Hyprland 0.57 freezes the frame clock on scaled dmabuf layer surfaces.
  * GTK 4.24 always uses dmabuf at scale=2 on HiDPI.
  * trnscrl-layer uses wl_shm at scale=1 — the same approach waybar uses. */
-
-/* Forward declarations. */
-static void send_layer_state(Shell *shell, const char *daemon_state);
-static void close_trnscrl_layer(Shell *shell);
 
 static int
 spawn_trnscrl_layer(Shell *shell) {
