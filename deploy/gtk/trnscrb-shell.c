@@ -395,7 +395,7 @@ static void apply_state(Shell *shell, const char *state) {
 
 static int
 spawn_trnscrl_layer(Shell *shell) {
-    if (shell->layer_pipe > 0) return 0; /* already spawned */
+    if (shell->layer_pipe > 0) return 0;
     
     const char *layer_bin = "/usr/local/bin/trnscrl-layer";
     if (!g_file_test(layer_bin, G_FILE_TEST_IS_EXECUTABLE)) {
@@ -420,8 +420,7 @@ spawn_trnscrl_layer(Shell *shell) {
     }
     if (pid == 0) {
         /* Child: close write end, clear CLOEXEC on read end, exec.
-         * Pass the read-end fd as --stdin-fd N so trnscrl-layer knows
-         * which fd to epoll on (stdin may not be the pipe on this systemd setup). */
+         * The pipe read end fd is passed via --stdin-fd N. */
         close(pipefd[1]);
         fcntl(pipefd[0], F_SETFD, 0); /* clear CLOEXEC so it survives exec */
         char fdstr[16];

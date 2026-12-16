@@ -16,12 +16,12 @@
 #include <cairo/cairo.h>
 #include <fcntl.h>
 #include <math.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/epoll.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -266,7 +266,7 @@ main(int argc, char *argv[])
     fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
     fflush(stderr);
 
-    /* Main loop: epoll on Wayland fd + stdin (or explicit --stdin-fd), commit only on state change. */
+    /* Main loop: poll on Wayland fd + stdin pipe, commit only on state change. */
     st.pulse = 0;
     int stdin_fd = STDIN_FILENO;
     
@@ -278,65 +278,61 @@ main(int argc, char *argv[])
         }
     }
     
-    int epollfd = epoll_create1(0);
-    if (epollfd < 0) {
-        fprintf(stderr, "trnscrl-layer: epoll_create failed\n");
-        goto cleanup;
-    }
+    /* Set stdin pipe to non-blocking so we don't block on read. */
+    fcntl(stdin_fd, F_SETFL, O_NONBLOCK);
+    
     int wayland_fd = wl_display_get_fd(st.display);
-    struct epoll_event ep_wayland = { .events = EPOLLIN, .data.fd = wayland_fd };
-    struct epoll_event ep_stdin   = { .events = EPOLLIN, .data.fd = stdin_fd };
-    epoll_ctl(epollfd, EPOLL_CTL_ADD, wayland_fd, &ep_wayland);
-    epoll_ctl(epollfd, EPOLL_CTL_ADD, stdin_fd, &ep_stdin);
-
+    
     while (1) {
-        struct epoll_event events[2];
-        int n = epoll_wait(epollfd, events, 2, -1);
+        struct pollfd pfd[2] = {
+            { .fd = stdin_fd,    .events = POLLIN },
+            { .fd = wayland_fd,  .events = POLLIN },
+        };
+        int n = poll(pfd, 2, -1);
         if (n <= 0) break;
 
-        for (int i = 0; i < n; i++) {
-            if (events[i].data.fd == wayland_fd) {
-                while (wl_display_prepare_read(st.display) != 0)
-                    wl_display_dispatch_pending(st.display);
-                wl_display_read_events(st.display);
-                wl_display_dispatch_pending(st.display);
-            }
-            if (events[i].data.fd == stdin_fd) {
-                char line[256];
-                if (!fgets(line, sizeof(line), stdin))
-                    goto done;
-
-                int s;
-                if (sscanf(line, "state %d", &s) >= 1) {
-                    if (s != st.state) {
-                        st.state = s;
-                        st.pulse = 0;
-                        draw();
-                        wl_surface_commit(st.surface);
-                        while (wl_display_prepare_read(st.display) != 0)
-                            wl_display_dispatch_pending(st.display);
-                        wl_display_read_events(st.display);
+        /* Process stdin data (non-blocking read). */
+        if (pfd[0].revents & (POLLIN | POLLHUP)) {
+            char line[256];
+            ssize_t r = read(stdin_fd, line, sizeof(line) - 1);
+            if (r <= 0) goto done;
+            line[r > 0 ? r : 0] = '\0';
+            
+            /* Strip newline. */
+            char *nl = strchr(line, '\n');
+            if (nl) *nl = '\0';
+            
+            int s;
+            if (sscanf(line, "state %d", &s) >= 1) {
+                if (s != st.state) {
+                    st.state = s;
+                    st.pulse = 0;
+                    draw();
+                    wl_surface_commit(st.surface);
+                    while (wl_display_prepare_read(st.display) != 0)
                         wl_display_dispatch_pending(st.display);
-                    }
-                    /* Extract optional label. */
-                    char *sep = strstr(line, " ");
-                    if (sep) {
-                        sep = strchr(sep + 1, ' ');
-                        if (sep) {
-                            free(st.label);
-                            st.label = strdup(sep + 1);
-                            char *nl = strchr(st.label, '\n');
-                            if (nl) *nl = '\0';
-                        }
-                    }
+                    wl_display_read_events(st.display);
+                    wl_display_dispatch_pending(st.display);
+                }
+                /* Extract optional label. */
+                char *sep = strstr(line, " ");
+                if (sep) {
+                    free(st.label);
+                    st.label = strdup(sep + 1);
                 }
             }
+        }
+        
+        /* Process Wayland events. */
+        if (pfd[1].revents & (POLLIN | POLLHUP)) {
+            while (wl_display_prepare_read(st.display) != 0)
+                wl_display_dispatch_pending(st.display);
+            wl_display_read_events(st.display);
+            wl_display_dispatch_pending(st.display);
         }
     }
 
 done:
-    close(epollfd);
-
 cleanup:
 
     /* Cleanup. */
