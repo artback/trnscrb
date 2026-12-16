@@ -60,6 +60,11 @@ static struct {
 
 /* ── Frame callback ─────────────────────────────────────────── */
 
+/* Forward declaration so frame_listener can reference frame_done. */
+static void frame_done(void *data, struct wl_callback *cb, uint32_t time);
+
+static const struct wl_callback_listener frame_listener = { .done = frame_done };
+
 static void
 frame_done(void *data, struct wl_callback *cb, uint32_t time)
 {
@@ -70,8 +75,6 @@ frame_done(void *data, struct wl_callback *cb, uint32_t time)
     wl_callback_add_listener(st.frame_cb, &frame_listener, NULL);
     wl_surface_commit(st.surface);
 }
-
-static const struct wl_callback_listener frame_listener = { .done = frame_done };
 
 /* ── Layer surface ──────────────────────────────────────────── */
 
