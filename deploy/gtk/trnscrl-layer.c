@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -43,7 +44,6 @@ static struct {
     struct wl_shm               *shm;
     struct wl_surface           *surface;
     struct zwlr_layer_surface_v1 *layer_surface;
-    struct wl_callback          *frame_cb;
     struct wl_buffer            *buffer;
     struct wl_shm_pool          *pool;
     void                        *shm_data;
@@ -58,23 +58,13 @@ static struct {
     double                       pulse;
 } st = {0};
 
-/* ── Frame callback ─────────────────────────────────────────── */
-
-/* Forward declaration so frame_listener can reference frame_done. */
-static void frame_done(void *data, struct wl_callback *cb, uint32_t time);
-
-static const struct wl_callback_listener frame_listener = { .done = frame_done };
-
-static void
-frame_done(void *data, struct wl_callback *cb, uint32_t time)
-{
-    (void)data; (void)time;
-    if (st.frame_cb && st.frame_cb == cb)
-        wl_callback_destroy(cb);
-    st.frame_cb = wl_surface_frame(st.surface);
-    wl_callback_add_listener(st.frame_cb, &frame_listener, NULL);
-    wl_surface_commit(st.surface);
-}
+/* ── Frame callback (removed — causes commit loops on Hyprland) ─
+ *
+ * The frame_done callback fires immediately after the first commit
+ * (Hyprland sends configure events synchronously). Inside frame_done
+ * we commit again → another configure → infinite commit loop.
+ * The main loop redraws on state change; no frame callback needed.
+ */
 
 /* ── Layer surface ──────────────────────────────────────────── */
 
@@ -246,8 +236,6 @@ main(void)
 
     /* Create surface and layer surface. */
     st.surface = wl_compositor_create_surface(st.compositor);
-    st.frame_cb = wl_surface_frame(st.surface);
-    wl_callback_add_listener(st.frame_cb, &frame_listener, NULL);
 
     st.layer_surface = zwlr_layer_shell_v1_get_layer_surface(
         st.layer_shell, st.surface, st.output,
@@ -261,53 +249,74 @@ main(void)
     zwlr_layer_surface_v1_set_margin(st.layer_surface, 0, 0, 20, 0);
     zwlr_layer_surface_v1_set_size(st.layer_surface, PILL_W, PILL_H);
 
-    wl_surface_commit(st.surface);
+    /* Flush all binding + setup requests, then wait for the configure. */
+    wl_display_flush(st.display);
 
-    /* Wait for configure, then draw. */
-    while (!st.configured)
-        wl_display_dispatch(st.display);
+    while (!st.configured) {
+        while (wl_display_prepare_read(st.display) != 0)
+            wl_display_dispatch_pending(st.display);
+        wl_display_read_events(st.display);
+        wl_display_dispatch_pending(st.display);
+    }
 
+    /* Commit once — compositor will handle the rest. */
     draw();
     wl_surface_commit(st.surface);
-    wl_display_roundtrip(st.display);
 
     fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
 
-    /* Main loop: read state from stdin, commit frames. */
+    /* Main loop: read state from stdin, commit only on change. */
     st.pulse = 0;
     while (1) {
-        char line[256];
-        if (!fgets(line, sizeof(line), stdin))
-            break;
+        /* Wait for stdin or Wayland events via poll. */
+        struct pollfd pfd[2] = {
+            { .fd = fileno(stdin),   .events = POLLIN },
+            { .fd = wl_display_get_fd(st.display), .events = POLLIN },
+        };
+        poll(pfd, 2, -1);
 
-        /* Parse "state <0|1> [text]" */
-        int s;
-        char *text = NULL;
-        if (sscanf(line, "state %d", &s) >= 1) {
-            if (s != st.state) {
-                st.state = s;
-                st.pulse = 0;
-            }
-            /* Extract optional label after "state 1 ". */
-            char *sep = strstr(line, " ");
-            if (sep) {
-                sep = strchr(sep + 1, ' ');
+        /* Process pending Wayland events. */
+        if (pfd[1].revents & (POLLIN | POLLHUP)) {
+            while (wl_display_prepare_read(st.display) != 0)
+                wl_display_dispatch_pending(st.display);
+            wl_display_read_events(st.display);
+            wl_display_dispatch_pending(st.display);
+        }
+
+        /* Check stdin for state update. */
+        if (pfd[0].revents & POLLIN) {
+            char line[256];
+            if (!fgets(line, sizeof(line), stdin))
+                break;
+
+            /* Parse "state <0|1> [text]" */
+            int s;
+            if (sscanf(line, "state %d", &s) >= 1) {
+                if (s != st.state) {
+                    st.state = s;
+                    st.pulse = 0;
+                    draw();
+                    wl_surface_commit(st.surface);
+                    /* Process configure events that arrive after commit. */
+                    while (wl_display_prepare_read(st.display) != 0)
+                        wl_display_dispatch_pending(st.display);
+                    wl_display_read_events(st.display);
+                    wl_display_dispatch_pending(st.display);
+                }
+                /* Extract optional label after "state 1 ". */
+                char *sep = strstr(line, " ");
                 if (sep) {
-                    free(st.label);
-                    st.label = strdup(sep + 1);
-                    /* Strip newline. */
-                    char *nl = strchr(st.label, '\n');
-                    if (nl) *nl = '\0';
+                    sep = strchr(sep + 1, ' ');
+                    if (sep) {
+                        free(st.label);
+                        st.label = strdup(sep + 1);
+                        /* Strip newline. */
+                        char *nl = strchr(st.label, '\n');
+                        if (nl) *nl = '\0';
+                    }
                 }
             }
         }
-
-        draw();
-        wl_surface_commit(st.surface);
-        st.pulse += 0.15;
-
-        int rc = wl_display_dispatch(st.display);
-        if (rc < 0) break;
     }
 
     /* Cleanup. */
@@ -316,7 +325,6 @@ main(void)
     if (st.buffer)        wl_buffer_destroy(st.buffer);
     if (st.pool)          wl_shm_pool_destroy(st.pool);
     if (st.shm_fd >= 0)   close(st.shm_fd);
-    if (st.frame_cb)      wl_callback_destroy(st.frame_cb);
     if (st.layer_surface) zwlr_layer_surface_v1_destroy(st.layer_surface);
     if (st.surface)       wl_surface_destroy(st.surface);
     if (st.output)        wl_output_destroy(st.output);
