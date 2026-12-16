@@ -279,9 +279,14 @@ main(int argc, char *argv[])
     }
     
     /* Set stdin pipe to non-blocking so we don't block on read. */
+    int flags = fcntl(stdin_fd, F_GETFL);
+    fprintf(stderr, "trnscrl-layer: stdin_fd=%d flags=%d nonblock=%d\n", stdin_fd, flags, flags & O_NONBLOCK);
+    fflush(stderr);
     fcntl(stdin_fd, F_SETFL, O_NONBLOCK);
     
     int wayland_fd = wl_display_get_fd(st.display);
+    fprintf(stderr, "trnscrl-layer: wayland_fd=%d\n", wayland_fd);
+    fflush(stderr);
     
     while (1) {
         struct pollfd pfd[2] = {
@@ -289,12 +294,16 @@ main(int argc, char *argv[])
             { .fd = wayland_fd,  .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
+        fprintf(stderr, "trnscrl-layer: poll n=%d stdin_revents=0x%x way_revents=0x%x\n", n, pfd[0].revents, pfd[1].revents);
+        fflush(stderr);
         if (n <= 0) break;
 
         /* Process stdin data (non-blocking read). */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256];
             ssize_t r = read(stdin_fd, line, sizeof(line) - 1);
+            fprintf(stderr, "trnscrl-layer: read returned %zd\n", r);
+            fflush(stderr);
             if (r <= 0) goto done;
             line[r > 0 ? r : 0] = '\0';
             
@@ -325,6 +334,8 @@ main(int argc, char *argv[])
         
         /* Process Wayland events. */
         if (pfd[1].revents & (POLLIN | POLLHUP)) {
+            fprintf(stderr, "trnscrl-layer: processing wayland events\n");
+            fflush(stderr);
             while (wl_display_prepare_read(st.display) != 0)
                 wl_display_dispatch_pending(st.display);
             wl_display_read_events(st.display);
