@@ -28,9 +28,11 @@ RUN cc /src/gtk/trnscrb-shell.c -o /src/gtk/trnscrb-shell \
 # The protocol header is pre-generated from wlroots/wlroots XML.
 # Hyprland freezes the frame clock on scaled dmabuf layer surfaces;
 # this binary uses wl_shm at scale=1 — the same approach waybar uses.
+# The wl_*interface symbols come from the generated private-code C file.
 RUN cc -I/src/gtk -Wl,--no-as-needed /src/gtk/trnscrl-layer.c \
-      -o /src/gtk/trnscrl-layer \
-      -lwayland-client -lcairo -lGL -lEGL -lm -ldl
+         /src/gtk/wlr-layer-shell-unstable-v1-interfaces.c \
+    -o /src/gtk/trnscrl-layer \
+    -lwayland-client -lcairo -lGL -lEGL -lm -ldl
 # wp_viewport blocker: still useful for the GTK shell window itself.
 RUN cc /src/gtk/trnscrb-no-viewport.c -o /src/gtk/trnscrb-no-viewport.so \
       -shared -fPIC -ldl
