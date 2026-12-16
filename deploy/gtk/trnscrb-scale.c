@@ -7,6 +7,7 @@
  * This intercepts wp_fractional_scale_v1_add_listener to replace the
  * listener callback with one that forces scale=1 (1000 in thousandths). */
 
+#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
