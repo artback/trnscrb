@@ -194,6 +194,15 @@ static void draw(void) {
             (unsigned char *)ptr, CAIRO_FORMAT_ARGB32, st.width, st.height, stride);
     st.cairo = cairo_create(st.cairo_surface);
 
+    /* Fill solid bright pink to verify shm buffer is visible. */
+    int *pixels = (int *)cairo_image_surface_get_data(st.cairo_surface);
+    for (int y = 0; y < st.height; y++) {
+        for (int x = 0; x < st.width; x++) {
+            pixels[y * stride / 4 + x] = 0xFFFF69B4;
+        }
+    }
+    cairo_image_surface_flush(st.cairo_surface);
+
     /* Clear. */
     cairo_set_source_rgba(st.cairo, 0, 0, 0, 0);
     cairo_paint(st.cairo);
