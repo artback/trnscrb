@@ -14,7 +14,6 @@
 
 #define _GNU_SOURCE
 #include <cairo/cairo.h>
-#include <cairo/cairo-shm.h>
 #include <fcntl.h>
 #include <math.h>
 #include <stdbool.h>
