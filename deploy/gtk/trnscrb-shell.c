@@ -23,6 +23,7 @@
 #include <string.h>
 #include <errno.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/types.h>
 
@@ -403,44 +404,37 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     
-    /* Create pipe: child reads from read end, we write to write end. */
+    /* Create pipe: child reads from fd 0 (stdin), parent writes. */
     int pipefd[2];
     if (pipe(pipefd) != 0) {
         fprintf(stderr, "trnscrb-shell: pipe() failed: %s\n", strerror(errno));
         return -1;
     }
+    fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
     
-    GSubprocessLauncher *launcher = g_subprocess_launcher_new(0);
-    /* Inherit environment (WAYLAND_DISPLAY, XDG_RUNTIME_DIR, etc.) */
-    g_subprocess_launcher_setenv(launcher, "WAYLAND_DISPLAY", 
-                                  g_getenv("WAYLAND_DISPLAY"), TRUE);
-    g_subprocess_launcher_setenv(launcher, "XDG_RUNTIME_DIR",
-                                  g_getenv("XDG_RUNTIME_DIR"), TRUE);
-    /* Take the read end of the pipe as the child's stdin.
-     * This transfers ownership of pipefd[0] to the launcher. */
-    g_subprocess_launcher_take_fd(launcher, pipefd[0], STDIN_FILENO);
-    /* Don't automatically close any fds — we keep the write end open. */
-    g_subprocess_launcher_set_flags(launcher, G_SUBPROCESS_FLAGS_NONE);
-    
-    GError *error = NULL;
-    GSubprocess *proc = g_subprocess_launcher_spawn(launcher, &error,
-        layer_bin, (const char *)NULL);
-    g_object_unref(launcher);
-    
-    if (!proc) {
-        fprintf(stderr, "trnscrb-shell: spawn trnscrl-layer failed: %s\n",
-                error ? error->message : "unknown");
-        if (error) g_error_free(error);
-        close(pipefd[0]); /* already taken by launcher, but safe to close if failed */
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("trnscrb-shell: fork");
+        close(pipefd[0]);
         close(pipefd[1]);
         return -1;
     }
-    
+    if (pid == 0) {
+        /* Child: close write end, dup read end to stdin. */
+        close(pipefd[1]);
+        if (pipefd[0] != STDIN_FILENO)
+            dup2(pipefd[0], STDIN_FILENO);
+        close(pipefd[0]);
+        execv(layer_bin, (char *const[]) { (char *)layer_bin, NULL });
+        perror("trnscrb-shell: exec trnscrl-layer");
+        _exit(1);
+    }
+    /* Parent: close read end, keep write end. */
+    close(pipefd[0]);
     shell->layer_pipe = pipefd[1];
-    g_object_unref(proc);
-    
-    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pipe=%d)\n",
-            shell->layer_pipe);
+    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d, pipe=%d)\n",
+            pid, shell->layer_pipe);
     return 0;
 }
 
