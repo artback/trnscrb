@@ -42,7 +42,6 @@
 
 extern const struct wl_interface wl_output_interface;
 extern const struct wl_interface wl_surface_interface;
-extern const struct wl_interface xdg_popup_interface;
 extern const struct wl_interface zwlr_layer_surface_v1_interface;
 
 static const struct wl_interface *wlr_layer_shell_unstable_v1_types[] = {
@@ -55,7 +54,7 @@ static const struct wl_interface *wlr_layer_shell_unstable_v1_types[] = {
 	&wl_output_interface,
 	NULL,
 	NULL,
-	&xdg_popup_interface,
+	NULL,
 };
 
 static const struct wl_message zwlr_layer_shell_v1_requests[] = {
