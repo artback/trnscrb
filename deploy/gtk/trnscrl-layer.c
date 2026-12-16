@@ -308,15 +308,25 @@ main(int argc, char *argv[]) {
     wl_surface_commit(st.surface);
 
     /* Wait for initial configure. */
+    fprintf(stderr, "trnscrl-layer: waiting for configure\n");
+    fflush(stderr);
     wl_display_roundtrip(st.display);
+    fprintf(stderr, "trnscrl-layer: configure done, w=%d h=%d\n", st.width, st.height);
+    fflush(stderr);
     if (st.width == 0 || st.height == 0) {
         fprintf(stderr, "trnscrl-layer: no layer surface size\n");
         return 1;
     }
 
     /* Initial draw. */
+    fprintf(stderr, "trnscrl-layer: drawing\n");
+    fflush(stderr);
     draw();
+    fprintf(stderr, "trnscrl-layer: committing surface\n");
+    fflush(stderr);
     wl_surface_commit(st.surface);
+    fprintf(stderr, "trnscrl-layer: surface committed\n");
+    fflush(stderr);
 
     /* Set up IPC socket. */
     unlink(sock_path);
@@ -342,6 +352,8 @@ main(int argc, char *argv[]) {
         close(st.sock_fd);
         return 1;
     }
+    fprintf(stderr, "trnscrl-layer: listen ok, sock_fd=%d\n", st.sock_fd);
+    fflush(stderr);
 
     fprintf(stderr, "trnscrl-layer: HUD layer ready, sock=%d\n", st.sock_fd);
     fflush(stderr);
