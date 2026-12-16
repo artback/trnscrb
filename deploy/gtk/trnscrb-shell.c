@@ -445,9 +445,9 @@ spawn_trnscrl_layer(Shell *shell) {
     return 0;
 }
 
-static void
 static int layer_debug_fd = -1;
 
+static void
 send_layer_state(Shell *shell, const char *daemon_state) {
     if (shell->layer_pipe < 0) return;
     
