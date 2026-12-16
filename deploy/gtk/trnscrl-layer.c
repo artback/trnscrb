@@ -383,7 +383,7 @@ main(int argc, char *argv[]) {
             char line[256] = {0};
             ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
             int dump_len = (r > 0 && r < 80) ? (int)r : (r > 0 ? 80 : 0);
-            dprintf(2, "trnscrl-layer: read r=%zd errno=%d data=\"", r, errno);
+            dprintf(2, "trnscrl-layer: read r=%zd errno=%d len=%d data=\"", r, errno, dump_len);
             dprintf(2, "%.*s", dump_len, line);
             dprintf(2, "\"\n");
             fflush(stderr);

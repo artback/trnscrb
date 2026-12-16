@@ -455,10 +455,13 @@ send_layer_state(Shell *shell, const char *daemon_state) {
     if (new_state == shell->layer_daemon_state) return;
     shell->layer_daemon_state = new_state;
     
+    fprintf(stderr, "trnscrb-shell: send_layer_state: %s -> %d (pipe=%d)\n",
+            daemon_state ? daemon_state : "NULL", new_state, shell->layer_pipe);
     char line[256];
     snprintf(line, sizeof(line), "state %d\n", new_state);
     
     ssize_t n = write(shell->layer_pipe, line, strlen(line));
+    fprintf(stderr, "trnscrb-shell: wrote %zd bytes to pipe\n", n);
     if (n < 0) {
         fprintf(stderr, "trnscrb-shell: write to trnscrl-layer pipe failed: %s\n",
                 strerror(errno));
