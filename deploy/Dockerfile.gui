@@ -21,12 +21,17 @@ RUN swift build -c release --product trnscrb --disable-sandbox \
  && swift build -c release --product trnscrb-server --disable-sandbox
 
 COPY deploy/gtk /src/gtk
+# GTK shell: status window + daemon communication.
 RUN cc /src/gtk/trnscrb-shell.c -o /src/gtk/trnscrb-shell \
       $(pkg-config --cflags --libs gtk4) -ldl
-# wp_viewport blocker for the HUD layer surface: Hyprland 0.57 stops
-# presenting anchored layer surfaces that scale via wp_viewport
-# (quickshell#1130). The shell's relaunch adds it to LD_PRELOAD when
-# present; hiding the global makes GDK fall back to set_buffer_scale.
+# trnscrl-layer: pure libwayland + SHM HUD pill for Hyprland 0.57+.
+# The protocol header is pre-generated from wlroots/wlroots XML.
+# Hyprland freezes the frame clock on scaled dmabuf layer surfaces;
+# this binary uses wl_shm at scale=1 — the same approach waybar uses.
+RUN cc -I/src/gtk -Wl,--no-as-needed /src/gtk/trnscrl-layer.c \
+      -o /src/gtk/trnscrl-layer \
+      -lwayland-client -lcairo -lGL -lEGL -lm -ldl
+# wp_viewport blocker: still useful for the GTK shell window itself.
 RUN cc /src/gtk/trnscrb-no-viewport.c -o /src/gtk/trnscrb-no-viewport.so \
       -shared -fPIC -ldl
 
@@ -39,14 +44,13 @@ COPY --from=build /src/swift/.build/release/trnscrb /usr/local/bin/trnscrb
 COPY --from=build /src/swift/.build/release/trnscrb-daemon /usr/local/bin/trnscrb-daemon
 COPY --from=build /src/swift/.build/release/trnscrb-server /usr/local/bin/trnscrb-server
 COPY --from=build /src/gtk/trnscrb-shell /usr/local/bin/trnscrb-shell
+COPY --from=build /src/gtk/trnscrl-layer /usr/local/bin/trnscrl-layer
 COPY --from=build /src/gtk/trnscrb-no-viewport.so /usr/local/lib/trnscrb-no-viewport.so
 # The GTK shell's spec fallback: it also reads $XDG_CONFIG_HOME/trnscrb/
 # ui-spec.json, which the daemon writes at startup when missing.
-# The shell dlopens libgtk4-layer-shell at runtime for the HUD pill: on
-# systems that ship it (Arch: gtk4-layer-shell) the HUD is a layer
-# surface; without it the plain-window fallback applies. Not in the
-# Ubuntu noble base image, so it is intentionally not bundled here.
-# GDK_SCALE=1: avoid Hyprland 0.57 freeze on scaled layer surfaces.
+# The shell spawns trnscrl-layer (pure libwayland + SHM) for the HUD pill:
+# on Hyprland 0.57+ the GTK layer surface freezes on scaled dmabuf buffers.
+# trnscrl-layer uses wl_shm at scale=1, which works correctly.
 COPY deploy/gtk/ui-spec.json /usr/local/share/trnscrb/ui-spec.json
 ENV TRNSCRB_CT2_LIB_DIR=/opt/ct2
 ENV GDK_SCALE=1

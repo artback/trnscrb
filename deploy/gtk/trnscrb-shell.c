@@ -23,6 +23,8 @@
 #include <string.h>
 #include <errno.h>
 #include <dlfcn.h>
+#include <unistd.h>
+#include <sys/types.h>
 
 /* UISpec.default fallbacks — kept in sync by deploy/ui-parity.sh, which also
  * enforces that the committed ui-spec.json equals the Swift in-code default. */
@@ -57,6 +59,10 @@ typedef struct {
     guint reconnect_id;
     char socket_path[512];
     char *state;
+    /* trnscrl-layer subprocess (pure libwayland + SHM HUD pill). */
+    int layer_pipe;        /* write end of pipe to child stdin */
+    GPid layer_pid;        /* child process ID, 0 if not spawned */
+    GSubprocessLauncher *layer_launcher;
     /* Spec values (fall back to the #defines when the file is absent). */
     gboolean hud_is_layer;
     double hud_width;
@@ -374,6 +380,99 @@ static void apply_state(Shell *shell, const char *state) {
     }
     if (dictating && !shell->hud_is_layer)
         position_hud(shell);
+
+    /* Send state update to trnscrl-layer subprocess (if active). */
+    send_layer_state(shell, state);
+}
+
+/* trnscrl-layer subprocess — pure libwayland + SHM HUD pill.
+ * Hyprland 0.57 freezes the frame clock on scaled dmabuf layer surfaces.
+ * GTK 4.24 always uses dmabuf at scale=2 on HiDPI.
+ * trnscrl-layer uses wl_shm at scale=1 — the same approach waybar uses. */
+
+static int
+spawn_trnscrl_layer(Shell *shell) {
+    if (shell->layer_pipe > 0) return 0; /* already spawned */
+    
+    const char *layer_bin = "/usr/local/bin/trnscrl-layer";
+    if (!g_file_test(layer_bin, G_FILE_TEST_IS_EXECUTABLE)) {
+        fprintf(stderr, "trnscrb-shell: trnscrl-layer not found at %s, using GTK fallback\n",
+                layer_bin);
+        return -1;
+    }
+    
+    /* Create pipe: child reads from read end, we write to write end. */
+    int pipefd[2];
+    if (pipe(pipefd) != 0) {
+        fprintf(stderr, "trnscrb-shell: pipe() failed: %s\n", strerror(errno));
+        return -1;
+    }
+    
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(0);
+    /* Inherit environment (WAYLAND_DISPLAY, XDG_RUNTIME_DIR, etc.) */
+    g_subprocess_launcher_setenv(launcher, "WAYLAND_DISPLAY", 
+                                  g_getenv("WAYLAND_DISPLAY"), TRUE);
+    g_subprocess_launcher_setenv(launcher, "XDG_RUNTIME_DIR",
+                                  g_getenv("XDG_RUNTIME_DIR"), TRUE);
+    /* Close write end in child, redirect child stdout to pipe read end. */
+    g_subprocess_launcher_set_stdout_pipe(launcher, FALSE);
+    g_subprocess_launcher_set_stdin_pipe(launcher, TRUE);
+    g_subprocess_launcher_take_fd(launcher, pipefd[0], STDIN_FILENO);
+    
+    GError *error = NULL;
+    GSubprocess *proc = g_subprocess_launcher_spawn(launcher, &error,
+        layer_bin, (const char *)NULL);
+    g_object_unref(launcher);
+    
+    if (!proc) {
+        fprintf(stderr, "trnscrb-shell: spawn trnscrl-layer failed: %s\n",
+                error ? error->message : "unknown");
+        if (error) g_error_free(error);
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return -1;
+    }
+    
+    g_subprocess_get_pid(proc, &shell->layer_pid);
+    shell->layer_pipe = pipefd[1];
+    g_object_unref(proc);
+    
+    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d)\n",
+            shell->layer_pid);
+    return 0;
+}
+
+static void
+send_layer_state(Shell *shell, const char *daemon_state) {
+    if (shell->layer_pipe < 0) return;
+    
+    /* trnscrl-layer protocol: "state <0|1> [label]" */
+    gboolean dictating = strcmp(daemon_state, "dictating") == 0;
+    char line[256];
+    snprintf(line, sizeof(line), "state %d\n", dictating ? 1 : 0);
+    
+    gsize written;
+    if (write(shell->layer_pipe, line, strlen(line)) < 0) {
+        fprintf(stderr, "trnscrb-shell: write to trnscrl-layer pipe failed: %s\n",
+                strerror(errno));
+        /* Mark pipe as closed so we stop sending. */
+        close(shell->layer_pipe);
+        shell->layer_pipe = -1;
+    }
+}
+
+static void
+close_trnscrl_layer(Shell *shell) {
+    if (shell->layer_pipe > 0) {
+        close(shell->layer_pipe);
+        shell->layer_pipe = -1;
+    }
+    if (shell->layer_pid > 0) {
+        /* Child will be killed when parent exits. */
+        g_spawn_close_pid(shell->layer_pid);
+        shell->layer_pid = 0;
+    }
+}
 }
 
 static void connect_daemon(Shell *shell);
@@ -604,6 +703,23 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     fprintf(stderr, "trnscrb-shell: wayland=%d layer=%d\n",
             display_is_wayland(), shell->hud_is_layer);
 
+    /* Spawn trnscrl-layer subprocess for the HUD pill.
+     * Hyprland 0.57 freezes scaled dmabuf layer surfaces;
+     * trnscrl-layer uses wl_shm at scale=1 (proven by waybar).
+     * The GTK window stays mapped; only its content is hidden. */
+    if (shell->hud_is_layer) {
+        if (spawn_trnscrl_layer(shell) == 0) {
+            /* trnscrl-layer handles the HUD — hide GTK pill content. */
+            gtk_widget_set_opacity(shell->hud_pill, 0.0);
+            fprintf(stderr, "trnscrb-shell: trnscrl-layer active, GTK pill hidden\n");
+        } else {
+            /* Fallback to GTK layer surface (will likely freeze on Hyprland 0.57). */
+            fprintf(stderr, "trnscrb-shell: trnscrl-layer not available, using GTK fallback\n");
+        }
+    }
+
+    shell->layer_pipe = -1;
+    shell->layer_pid = 0;
     shell->client = g_socket_client_new();
     connect_daemon(shell);
 
