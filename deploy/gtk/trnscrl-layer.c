@@ -382,7 +382,7 @@ main(int argc, char *argv[]) {
 
         /* Process stdin data (non-blocking read). */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
-            char line[256];
+            char line[256] = {0};
             ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
             int dump_len = (r > 0 && r < 80) ? (int)r : (r > 0 ? 80 : 0);
             fprintf(stderr, "trnscrl-layer: read r=%zd errno=%d data=\"%.80s\"\n",
