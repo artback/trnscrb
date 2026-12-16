@@ -315,6 +315,8 @@ main(int argc, char *argv[]) {
 
     /* Set up IPC socket. */
     unlink(sock_path);
+    fprintf(stderr, "trnscrl-layer: unlink %s\n", sock_path);
+    fflush(stderr);
     st.sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (st.sock_fd < 0) {
         perror("trnscrl-layer: socket");
@@ -322,6 +324,9 @@ main(int argc, char *argv[]) {
     }
     struct sockaddr_un addr = { .sun_family = AF_UNIX };
     strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
+    addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
+    fprintf(stderr, "trnscrl-layer: bind path=%s size=%zu\n", addr.sun_path, sizeof(addr));
+    fflush(stderr);
     if (bind(st.sock_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         perror("trnscrl-layer: bind");
         close(st.sock_fd);
