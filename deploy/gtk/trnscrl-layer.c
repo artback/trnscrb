@@ -166,6 +166,9 @@ static int *alloc_shm_buffer(size_t size, int *fd_out) {
 }
 
 static void draw(void) {
+    /* Save stdin — alloc_shm_buffer memfd_create may grab fd 0. */
+    int saved = dup(STDIN_FILENO);
+
     size_t stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, st.width);
     size_t size   = stride * st.height;
 
@@ -176,7 +179,10 @@ static void draw(void) {
     if (st.cairo)         cairo_destroy(st.cairo);
 
     int *ptr = alloc_shm_buffer(size, &st.shm_fd);
-    if (!ptr) return;
+    if (!ptr) {
+        if (saved >= 0) { dup2(saved, STDIN_FILENO); close(saved); }
+        return;
+    }
 
     st.pool = wl_shm_create_pool(st.shm, st.shm_fd, size);
     st.buffer = wl_shm_pool_create_buffer(st.pool, 0, st.width, st.height,
@@ -240,6 +246,12 @@ static void draw(void) {
     /* Commit surface. */
     wl_surface_attach(st.surface, st.buffer, 0, 0);
     wl_surface_damage_buffer(st.surface, 0, 0, INT32_MAX, INT32_MAX);
+
+    /* Restore stdin — memfd_create may have overwritten fd 0. */
+    if (saved >= 0) {
+        dup2(saved, STDIN_FILENO);
+        close(saved);
+    }
 }
 
 /* --- Wayland init (shared between standalone and in-process modes) ---------- */
