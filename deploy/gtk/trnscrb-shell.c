@@ -421,10 +421,16 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     if (pid == 0) {
-        /* Child: close write end, dup read end to stdin. */
+        /* Child: close write end, dup read end to stdin, clear CLOEXEC
+         * so the pipe survives exec (dup2 inherits CLOEXEC). */
         close(pipefd[1]);
-        if (pipefd[0] != STDIN_FILENO)
-            dup2(pipefd[0], STDIN_FILENO);
+        if (pipefd[0] != STDIN_FILENO) {
+            if (dup2(pipefd[0], STDIN_FILENO) < 0) {
+                perror("trnscrb-shell: dup2");
+                _exit(1);
+            }
+        }
+        fcntl(STDIN_FILENO, F_SETFD, 0); /* clear CLOEXEC on stdin */
         close(pipefd[0]);
         execv(layer_bin, (char *const[]) { (char *)layer_bin, NULL });
         perror("trnscrb-shell: exec trnscrl-layer");
