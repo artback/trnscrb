@@ -61,8 +61,6 @@ typedef struct {
     char *state;
     /* trnscrl-layer subprocess (pure libwayland + SHM HUD pill). */
     int layer_pipe;        /* write end of pipe to child stdin */
-    GPid layer_pid;        /* child process ID, 0 if not spawned */
-    GSubprocessLauncher *layer_launcher;
     /* Spec values (fall back to the #defines when the file is absent). */
     gboolean hud_is_layer;
     double hud_width;
@@ -390,6 +388,10 @@ static void apply_state(Shell *shell, const char *state) {
  * GTK 4.24 always uses dmabuf at scale=2 on HiDPI.
  * trnscrl-layer uses wl_shm at scale=1 — the same approach waybar uses. */
 
+/* Forward declarations. */
+static void send_layer_state(Shell *shell, const char *daemon_state);
+static void close_trnscrl_layer(Shell *shell);
+
 static int
 spawn_trnscrl_layer(Shell *shell) {
     if (shell->layer_pipe > 0) return 0; /* already spawned */
@@ -414,10 +416,11 @@ spawn_trnscrl_layer(Shell *shell) {
                                   g_getenv("WAYLAND_DISPLAY"), TRUE);
     g_subprocess_launcher_setenv(launcher, "XDG_RUNTIME_DIR",
                                   g_getenv("XDG_RUNTIME_DIR"), TRUE);
-    /* Close write end in child, redirect child stdout to pipe read end. */
-    g_subprocess_launcher_set_stdout_pipe(launcher, FALSE);
-    g_subprocess_launcher_set_stdin_pipe(launcher, TRUE);
+    /* Take the read end of the pipe as the child's stdin.
+     * This transfers ownership of pipefd[0] to the launcher. */
     g_subprocess_launcher_take_fd(launcher, pipefd[0], STDIN_FILENO);
+    /* Don't automatically close any fds — we keep the write end open. */
+    g_subprocess_launcher_set_flags(launcher, G_SUBPROCESS_FLAGS_NONE);
     
     GError *error = NULL;
     GSubprocess *proc = g_subprocess_launcher_spawn(launcher, &error,
@@ -428,17 +431,16 @@ spawn_trnscrl_layer(Shell *shell) {
         fprintf(stderr, "trnscrb-shell: spawn trnscrl-layer failed: %s\n",
                 error ? error->message : "unknown");
         if (error) g_error_free(error);
-        close(pipefd[0]);
+        close(pipefd[0]); /* already taken by launcher, but safe to close if failed */
         close(pipefd[1]);
         return -1;
     }
     
-    g_subprocess_get_pid(proc, &shell->layer_pid);
     shell->layer_pipe = pipefd[1];
     g_object_unref(proc);
     
-    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d)\n",
-            shell->layer_pid);
+    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pipe=%d)\n",
+            shell->layer_pipe);
     return 0;
 }
 
@@ -451,8 +453,8 @@ send_layer_state(Shell *shell, const char *daemon_state) {
     char line[256];
     snprintf(line, sizeof(line), "state %d\n", dictating ? 1 : 0);
     
-    gsize written;
-    if (write(shell->layer_pipe, line, strlen(line)) < 0) {
+    ssize_t n = write(shell->layer_pipe, line, strlen(line));
+    if (n < 0) {
         fprintf(stderr, "trnscrb-shell: write to trnscrl-layer pipe failed: %s\n",
                 strerror(errno));
         /* Mark pipe as closed so we stop sending. */
@@ -466,11 +468,6 @@ close_trnscrl_layer(Shell *shell) {
     if (shell->layer_pipe > 0) {
         close(shell->layer_pipe);
         shell->layer_pipe = -1;
-    }
-    if (shell->layer_pid > 0) {
-        /* Child will be killed when parent exits. */
-        g_spawn_close_pid(shell->layer_pid);
-        shell->layer_pid = 0;
     }
 }
 }
@@ -719,7 +716,6 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     }
 
     shell->layer_pipe = -1;
-    shell->layer_pid = 0;
     shell->client = g_socket_client_new();
     connect_daemon(shell);
 
