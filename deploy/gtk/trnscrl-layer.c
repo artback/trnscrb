@@ -386,26 +386,33 @@ main(int argc, char *argv[]) {
             dprintf(2, "trnscrl-layer: read r=%zd errno=%d len=%d data=\"", r, errno, dump_len);
             dprintf(2, "%.*s", dump_len, line);
             dprintf(2, "\"\n");
-            fflush(stderr);
-            if (r <= 0) break;
+            if (r <= 0) {
+                /* Pipe closed/error — just continue polling. */
+                continue;
+            }
             line[r > 0 ? r : 0] = '\0';
 
-            /* Strip newline. */
-            char *nl = strchr(line, '\n');
-            if (nl) *nl = '\0';
-
-            int s;
-            if (sscanf(line, "state %d", &s) >= 1) {
-                /* Find label: skip "state ", skip digits, skip spaces. */
-                char *p = line + 5;
-                while (*p == ' ') p++;
-                while (*p >= '0' && *p <= '9') p++;
-                while (*p == ' ') p++;
-                char *label = p[0] ? p : NULL;
-                if (trnscrl_process_state(s, label)) {
+            /* Process line-delimited messages. */
+            char *tok = line;
+            while (*tok) {
+                char *nl = strchr(tok, '\n');
+                if (nl) *nl = '\0';
+                int s = ST_IDLE;
+                char *label = NULL;
+                if (strncmp(tok, "state ", 6) == 0) {
+                    char *p = tok + 6;
+                    while (*p >= '0' && *p <= '9') p++;
+                    if (*p == ' ') { p++; label = p; }
+                    else if (*p == '\0') { label = NULL; }
+                    /* Parse the number before digits. */
+                    char *ns = tok + 6;
+                    if (sscanf(ns, "%d", &s) < 1) s = ST_IDLE;
+                }
+                if (strncmp(tok, "state ", 6) == 0 && trnscrl_process_state(s, label)) {
                     draw();
                     wl_surface_commit(st.surface);
                 }
+                tok = nl ? nl + 1 : tok + strlen(tok);
             }
         }
 
