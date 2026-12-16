@@ -366,42 +366,26 @@ trnscrl_cleanup(void) {
 
 int
 main(int argc, char *argv[]) {
-    fprintf(stderr, "trnscrl-layer: starting\n");
-
     if (trnscrl_init() < 0) return 1;
-
-    fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
-    fflush(stderr);
 
     /* Set stdin to non-blocking. */
     fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
 
     int wayland_fd = wl_display_get_fd(st.display);
-    fprintf(stderr, "trnscrl-layer: main loop, wl_fd=%d\n", wayland_fd);
-    fflush(stderr);
 
     while (1) {
-        dprintf(2, "trnscrl-layer: poll\n");
         struct pollfd pfd[2] = {
             { .fd = STDIN_FILENO, .events = POLLIN },
             { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
-        dprintf(2, "trnscrl-layer: poll n=%d sock=%d wl=%d\n", n, pfd[0].revents, pfd[1].revents);
         if (n <= 0) break;
 
         /* Process stdin data (non-blocking read). */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256] = {0};
             ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
-            int dump_len = (r > 0 && r < 80) ? (int)r : (r > 0 ? 80 : 0);
-            dprintf(2, "trnscrl-layer: read r=%zd errno=%d len=%d data=\"", r, errno, dump_len);
-            dprintf(2, "%.*s", dump_len, line);
-            dprintf(2, "\"\n");
-            if (r <= 0) {
-                /* Pipe closed/error — just continue polling. */
-                continue;
-            }
+            if (r <= 0) continue;
             line[r > 0 ? r : 0] = '\0';
 
             /* Process line-delimited messages. */
