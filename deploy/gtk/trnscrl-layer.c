@@ -267,6 +267,34 @@ main(int argc, char *argv[]) {
         }
     }
 
+    /* Set up IPC socket BEFORE Wayland init — ensures the socket
+     * file is created and listening before any Wayland code can interfere. */
+    fprintf(stderr, "trnscrl-layer: setting up IPC socket\n");
+    fflush(stderr);
+    unlink(sock_path);
+    st.sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (st.sock_fd < 0) {
+        perror("trnscrl-layer: socket");
+        return 1;
+    }
+    struct sockaddr_un addr = { .sun_family = AF_UNIX };
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
+    addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
+    fprintf(stderr, "trnscrl-layer: bind path=%s size=%zu\n", addr.sun_path, sizeof(addr));
+    fflush(stderr);
+    if (bind(st.sock_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        perror("trnscrl-layer: bind");
+        close(st.sock_fd);
+        return 1;
+    }
+    if (listen(st.sock_fd, 4) < 0) {
+        perror("trnscrl-layer: listen");
+        close(st.sock_fd);
+        return 1;
+    }
+    fprintf(stderr, "trnscrl-layer: listen ok, sock_fd=%d\n", st.sock_fd);
+    fflush(stderr);
+
     /* Connect to Wayland display. */
     st.display = wl_display_connect(NULL);
     if (!st.display) {
@@ -326,33 +354,6 @@ main(int argc, char *argv[]) {
     fflush(stderr);
     wl_surface_commit(st.surface);
     fprintf(stderr, "trnscrl-layer: surface committed\n");
-    fflush(stderr);
-
-    /* Set up IPC socket. */
-    unlink(sock_path);
-    fprintf(stderr, "trnscrl-layer: unlink %s\n", sock_path);
-    fflush(stderr);
-    st.sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (st.sock_fd < 0) {
-        perror("trnscrl-layer: socket");
-        return 1;
-    }
-    struct sockaddr_un addr = { .sun_family = AF_UNIX };
-    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
-    addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
-    fprintf(stderr, "trnscrl-layer: bind path=%s size=%zu\n", addr.sun_path, sizeof(addr));
-    fflush(stderr);
-    if (bind(st.sock_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        perror("trnscrl-layer: bind");
-        close(st.sock_fd);
-        return 1;
-    }
-    if (listen(st.sock_fd, 4) < 0) {
-        perror("trnscrl-layer: listen");
-        close(st.sock_fd);
-        return 1;
-    }
-    fprintf(stderr, "trnscrl-layer: listen ok, sock_fd=%d\n", st.sock_fd);
     fflush(stderr);
 
     fprintf(stderr, "trnscrl-layer: HUD layer ready, sock=%d\n", st.sock_fd);
