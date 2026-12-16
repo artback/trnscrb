@@ -131,13 +131,11 @@ static const struct wl_callback_listener frame_listener = {
 static void display_error_handler(void *data, struct wl_display *display,
                                     int32_t code, uint32_t obj_id,
                                     const char *msg) {
+    (void)data;
     fprintf(stderr, "trnscrl-layer: WAYLAND ERROR code=%d obj=0x%x msg=%s\n",
             code, obj_id, msg);
     abort();
 }
-static const struct wl_display_listener display_listener = {
-    .error = display_error_handler,
-};
 
 /* --- layer surface -------------------------------------------------------- */
 
@@ -264,7 +262,7 @@ trnscrl_init(void) {
     }
 
     /* Global error handler. */
-    wl_display_add_error_listener(st.display, &display_listener, NULL);
+    wl_display_set_error_handler(st.display, display_error_handler, NULL);
 
     /* Sync to confirm connection. */
     struct wl_callback *cb = wl_display_sync(st.display);
