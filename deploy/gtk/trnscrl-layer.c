@@ -260,6 +260,11 @@ main(int argc, char *argv[]) {
             sock_path = argv[i] + 14;
             break;
         }
+        /* Also support --socket-path /path form */
+        if (strcmp(argv[i], "--socket-path") == 0 && i + 1 < argc) {
+            sock_path = argv[i + 1];
+            break;
+        }
     }
 
     /* Connect to Wayland display. */
