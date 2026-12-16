@@ -384,6 +384,8 @@ main(int argc, char *argv[]) {
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256];
             ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
+            fprintf(stderr, "trnscrl-layer: read r=%zd errno=%d\n", r, errno);
+            fflush(stderr);
             if (r <= 0) break;
             line[r > 0 ? r : 0] = '\0';
 

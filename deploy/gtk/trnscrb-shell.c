@@ -714,7 +714,6 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
         }
     }
 
-    shell->layer_pipe = -1;
     shell->client = g_socket_client_new();
     connect_daemon(shell);
 
@@ -732,7 +731,7 @@ int main(int argc, char **argv) {
      * GTK auto-detects display scale (2x on HiDPI) and creates a
      * scaled buffer — we override to 1 so buffers are unscaled. */
     setenv("GDK_SCALE", "1", 1);
-    Shell shell = {0};
+    Shell shell = { .layer_pipe = -1 };
     shell.state = g_strdup("idle");
     GtkApplication *app = gtk_application_new("com.hivenet.trnscrb", G_APPLICATION_DEFAULT_FLAGS);
     shell.app = app;
