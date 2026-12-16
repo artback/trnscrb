@@ -458,7 +458,13 @@ send_layer_state(Shell *shell, const char *daemon_state) {
     shell->layer_daemon_state = new_state;
     
     /* Write debug to file, bypass journald suppression */
-    if (layer_debug_fd < 0) layer_debug_fd = open("/tmp/layer-debug.log", O_WRONLY|O_CREAT|O_TRUNC, 0644);
+    if (layer_debug_fd < 0) {
+        const char *tmp = getenv("XDG_RUNTIME_DIR");
+        char path[256];
+        if (tmp && *tmp) snprintf(path, sizeof(path), "%s/layer-debug.log", tmp);
+        else snprintf(path, sizeof(path), "/tmp/layer-debug.log");
+        layer_debug_fd = open(path, O_WRONLY|O_CREAT|O_TRUNC, 0644);
+    }
     char dbg[512];
     int dbg_len = snprintf(dbg, sizeof(dbg), "send_layer: %s -> %d (pipe=%d)\n",
             daemon_state ? daemon_state : "NULL", new_state, shell->layer_pipe);
