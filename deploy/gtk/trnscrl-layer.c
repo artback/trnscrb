@@ -40,6 +40,9 @@ static const int PILL_H   = 40;
 /* State. */
 enum { ST_IDLE, ST_DICTATING };
 
+/* Original stdin (pipe read end) saved before any fd allocation. */
+static int saved_stdin = -1;
+
 /* --- State struct --------------------------------------------------------- */
 
 static struct {
@@ -250,6 +253,10 @@ trnscrl_init(void) {
         return -1;
     }
 
+    /* Save original stdin (pipe read end) — memfd_create may grab fd 0. */
+    if (saved_stdin < 0)
+        saved_stdin = dup(STDIN_FILENO);
+
     /* Sync to confirm connection. */
     struct wl_callback *cb = wl_display_sync(st.display);
     wl_callback_add_listener(cb, &frame_listener, NULL);
@@ -290,9 +297,14 @@ trnscrl_init(void) {
         return -1;
     }
 
-    /* Initial draw. */
+    /* Initial draw — memfd_create may have overwritten fd 0 (stdin). */
     draw();
     wl_surface_commit(st.surface);
+    if (saved_stdin >= 0) {
+        dup2(saved_stdin, STDIN_FILENO);
+        close(saved_stdin);
+        saved_stdin = -1;
+    }
 
     /* Reset state. */
     st.state  = ST_IDLE;
