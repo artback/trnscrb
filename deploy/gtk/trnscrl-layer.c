@@ -20,10 +20,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <netinet/in.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wayland-client-protocol.h>
@@ -142,17 +144,19 @@ static const struct zwlr_layer_surface_v1_listener layer_listener = {
 
 /* --- drawing -------------------------------------------------------------- */
 
-static void *alloc_shm_buffer(size_t size) {
-    void *ptr = memfd_create("trnscrl", 0);
-    if (ptr == MAP_FAILED) {
+static int *alloc_shm_buffer(size_t size, int *fd_out) {
+    int fd = memfd_create("trnscrl", 0);
+    if (fd < 0) {
         perror("trnscrl-layer: memfd_create");
         return NULL;
     }
-    if (ftruncate(ptr, size) < 0) {
+    if (ftruncate(fd, size) < 0) {
         perror("trnscrl-layer: ftruncate");
+        close(fd);
         return NULL;
     }
-    return ptr;
+    *fd_out = fd;
+    return mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 }
 
 static void draw(void) {
@@ -166,9 +170,8 @@ static void draw(void) {
     if (st.cairo_surface) cairo_surface_destroy(st.cairo_surface);
     if (st.cairo)         cairo_destroy(st.cairo);
 
-    int *ptr = alloc_shm_buffer(size);
+    int *ptr = alloc_shm_buffer(size, &st.shm_fd);
     if (!ptr) return;
-    st.shm_fd = ptr;
 
     st.pool = wl_shm_create_pool(st.shm, st.shm_fd, size);
     st.buffer = wl_shm_pool_create_buffer(st.pool, 0, st.width, st.height,
@@ -177,7 +180,7 @@ static void draw(void) {
     st.pool = NULL;
 
     st.cairo_surface = cairo_image_surface_create_for_data(
-            ptr, CAIRO_FORMAT_ARGB32, st.width, st.height, stride);
+            (unsigned char *)ptr, CAIRO_FORMAT_ARGB32, st.width, st.height, stride);
     st.cairo = cairo_create(st.cairo_surface);
 
     /* Clear. */
@@ -284,7 +287,7 @@ main(int argc, char *argv[]) {
     zwlr_layer_surface_v1_add_listener(st.layer_surface, &layer_listener, NULL);
     zwlr_layer_surface_v1_set_size(st.layer_surface, PILL_W, PILL_H);
     zwlr_layer_surface_v1_set_anchor(st.layer_surface,
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_HORIZONTAL);
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_exclusive_zone(st.layer_surface, 0);
     zwlr_layer_surface_v1_set_margin(st.layer_surface, 0, 0, 0, 0);
     wl_surface_commit(st.surface);
