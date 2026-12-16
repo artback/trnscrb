@@ -354,7 +354,6 @@ trnscrl_cleanup(void) {
 
 int
 main(int argc, char *argv[]) {
-    make_unbuffered();
     fprintf(stderr, "trnscrl-layer: starting\n");
 
     if (trnscrl_init() < 0) return 1;
