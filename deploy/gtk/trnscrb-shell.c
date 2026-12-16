@@ -404,14 +404,12 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     
-    /* Create pipe: child reads from fd 0 (stdin), parent writes. */
+    /* Create pipe: child reads from pipefd[0], parent writes to pipefd[1]. */
     int pipefd[2];
     if (pipe(pipefd) != 0) {
         fprintf(stderr, "trnscrb-shell: pipe() failed: %s\n", strerror(errno));
         return -1;
     }
-    fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
-    fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
     
     pid_t pid = fork();
     if (pid < 0) {
@@ -421,18 +419,14 @@ spawn_trnscrl_layer(Shell *shell) {
         return -1;
     }
     if (pid == 0) {
-        /* Child: close write end, dup read end to stdin, clear CLOEXEC
-         * so the pipe survives exec (dup2 inherits CLOEXEC). */
+        /* Child: close write end, clear CLOEXEC on read end, exec.
+         * Pass the read-end fd as --stdin-fd N so trnscrl-layer knows
+         * which fd to epoll on (stdin may not be the pipe on this systemd setup). */
         close(pipefd[1]);
-        if (pipefd[0] != STDIN_FILENO) {
-            if (dup2(pipefd[0], STDIN_FILENO) < 0) {
-                perror("trnscrb-shell: dup2");
-                _exit(1);
-            }
-        }
-        fcntl(STDIN_FILENO, F_SETFD, 0); /* clear CLOEXEC on stdin */
-        close(pipefd[0]);
-        execv(layer_bin, (char *const[]) { (char *)layer_bin, NULL });
+        fcntl(pipefd[0], F_SETFD, 0); /* clear CLOEXEC so it survives exec */
+        char fdstr[16];
+        snprintf(fdstr, sizeof(fdstr), "%d", pipefd[0]);
+        execl(layer_bin, "trnscrl-layer", "--stdin-fd", fdstr, NULL);
         perror("trnscrb-shell: exec trnscrl-layer");
         _exit(1);
     }

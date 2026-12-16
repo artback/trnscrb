@@ -217,7 +217,7 @@ static const struct wl_registry_listener reg_listener = {
 /* ── Main ───────────────────────────────────────────────────── */
 
 int
-main(void)
+main(int argc, char *argv[])
 {
     st.display = wl_display_connect(NULL);
     if (!st.display) {
@@ -266,8 +266,18 @@ main(void)
     fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
     fflush(stderr);
 
-    /* Main loop: epoll on Wayland fd + stdin, commit only on state change. */
+    /* Main loop: epoll on Wayland fd + stdin (or explicit --stdin-fd), commit only on state change. */
     st.pulse = 0;
+    int stdin_fd = STDIN_FILENO;
+    
+    /* Parse optional --stdin-fd N argument. */
+    for (int i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "--stdin-fd=", 11) == 0) {
+            stdin_fd = atoi(argv[i] + 11);
+            break;
+        }
+    }
+    
     int epollfd = epoll_create1(0);
     if (epollfd < 0) {
         fprintf(stderr, "trnscrl-layer: epoll_create failed\n");
@@ -275,9 +285,9 @@ main(void)
     }
     int wayland_fd = wl_display_get_fd(st.display);
     struct epoll_event ep_wayland = { .events = EPOLLIN, .data.fd = wayland_fd };
-    struct epoll_event ep_stdin   = { .events = EPOLLIN, .data.fd = fileno(stdin) };
+    struct epoll_event ep_stdin   = { .events = EPOLLIN, .data.fd = stdin_fd };
     epoll_ctl(epollfd, EPOLL_CTL_ADD, wayland_fd, &ep_wayland);
-    epoll_ctl(epollfd, EPOLL_CTL_ADD, fileno(stdin), &ep_stdin);
+    epoll_ctl(epollfd, EPOLL_CTL_ADD, stdin_fd, &ep_stdin);
 
     while (1) {
         struct epoll_event events[2];
@@ -291,7 +301,7 @@ main(void)
                 wl_display_read_events(st.display);
                 wl_display_dispatch_pending(st.display);
             }
-            if (events[i].data.fd == fileno(stdin)) {
+            if (events[i].data.fd == stdin_fd) {
                 char line[256];
                 if (!fgets(line, sizeof(line), stdin))
                     goto done;
