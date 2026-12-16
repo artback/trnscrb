@@ -194,16 +194,7 @@ static void draw(void) {
             (unsigned char *)ptr, CAIRO_FORMAT_ARGB32, st.width, st.height, stride);
     st.cairo = cairo_create(st.cairo_surface);
 
-    /* Fill solid bright pink to verify shm buffer is visible. */
-    int *pixels = (int *)cairo_image_surface_get_data(st.cairo_surface);
-    for (int y = 0; y < st.height; y++) {
-        for (int x = 0; x < st.width; x++) {
-            pixels[y * stride / 4 + x] = 0xFFFF69B4;
-        }
-    }
-    cairo_image_surface_flush(st.cairo_surface);
-
-    /* Clear. */
+    /* Clear transparent. */
     cairo_set_source_rgba(st.cairo, 0, 0, 0, 0);
     cairo_paint(st.cairo);
 
@@ -252,7 +243,8 @@ static void draw(void) {
     }
     cairo_show_text(st.cairo, text);
 
-    /* Commit surface. */
+    /* Commit surface. Flush cairo to shm, then attach buffer. */
+    cairo_surface_flush(st.cairo_surface);
     wl_surface_attach(st.surface, st.buffer, 0, 0);
     wl_surface_damage_buffer(st.surface, 0, 0, INT32_MAX, INT32_MAX);
 
