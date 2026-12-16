@@ -264,16 +264,23 @@ main(void)
     wl_surface_commit(st.surface);
 
     fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
+    fflush(stderr);
 
     /* Main loop: read state from stdin, commit only on change. */
     st.pulse = 0;
+    fprintf(stderr, "trnscrl-layer: entering main loop\n");
+    fflush(stderr);
     while (1) {
+        fprintf(stderr, "trnscrl-layer: poll\n");
+        fflush(stderr);
         /* Wait for stdin or Wayland events via poll. */
         struct pollfd pfd[2] = {
             { .fd = fileno(stdin),   .events = POLLIN },
             { .fd = wl_display_get_fd(st.display), .events = POLLIN },
         };
-        poll(pfd, 2, -1);
+        int rc = poll(pfd, 2, -1);
+        fprintf(stderr, "trnscrl-layer: poll returned rc=%d stdin=%d wayland=%d\n", rc, pfd[0].revents, pfd[1].revents);
+        fflush(stderr);
 
         /* Process pending Wayland events. */
         if (pfd[1].revents & (POLLIN | POLLHUP)) {
