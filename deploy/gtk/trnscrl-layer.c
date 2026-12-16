@@ -126,6 +126,19 @@ static const struct wl_callback_listener frame_listener = {
     .done = frame_done_handler,
 };
 
+/* --- global error handler ------------------------------------------------- */
+
+static void display_error_handler(void *data, struct wl_display *display,
+                                    int32_t code, uint32_t obj_id,
+                                    const char *msg) {
+    fprintf(stderr, "trnscrl-layer: WAYLAND ERROR code=%d obj=0x%x msg=%s\n",
+            code, obj_id, msg);
+    abort();
+}
+static const struct wl_display_listener display_listener = {
+    .error = display_error_handler,
+};
+
 /* --- layer surface -------------------------------------------------------- */
 
 static void layer_configure_handler(void *data,
@@ -250,6 +263,9 @@ trnscrl_init(void) {
         return -1;
     }
 
+    /* Global error handler. */
+    wl_display_add_error_listener(st.display, &display_listener, NULL);
+
     /* Sync to confirm connection. */
     struct wl_callback *cb = wl_display_sync(st.display);
     wl_callback_add_listener(cb, &frame_listener, NULL);
@@ -365,13 +381,19 @@ main(int argc, char *argv[]) {
     fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
 
     int wayland_fd = wl_display_get_fd(st.display);
+    fprintf(stderr, "trnscrl-layer: main loop, wl_fd=%d\n", wayland_fd);
+    fflush(stderr);
 
     while (1) {
+        fprintf(stderr, "trnscrl-layer: poll\n");
+        fflush(stderr);
         struct pollfd pfd[2] = {
             { .fd = STDIN_FILENO, .events = POLLIN },
             { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
+        fprintf(stderr, "trnscrl-layer: poll n=%d sock=%d wl=%d\n", n, pfd[0].revents, pfd[1].revents);
+        fflush(stderr);
         if (n <= 0) break;
 
         /* Process stdin data (non-blocking read). */
