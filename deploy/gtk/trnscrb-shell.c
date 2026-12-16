@@ -470,7 +470,6 @@ close_trnscrl_layer(Shell *shell) {
         shell->layer_pipe = -1;
     }
 }
-}
 
 static void connect_daemon(Shell *shell);
 static void schedule_reconnect(Shell *shell);
