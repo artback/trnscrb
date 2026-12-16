@@ -39,7 +39,7 @@ static struct {
     struct wl_display           *display;
     struct wl_compositor        *compositor;
     struct zwlr_layer_shell_v1  *layer_shell;
-    struct wl_seat              *seat;
+    struct wl_output            *output;
     struct wl_shm               *shm;
     struct wl_surface           *surface;
     struct zwlr_layer_surface_v1 *layer_surface;
@@ -63,14 +63,15 @@ static struct {
 static void
 frame_done(void *data, struct wl_callback *cb, uint32_t time)
 {
+    (void)data; (void)time;
     if (st.frame_cb && st.frame_cb == cb)
         wl_callback_destroy(cb);
     st.frame_cb = wl_surface_frame(st.surface);
-    wl_callback_add_listener(st.frame_cb, frame_done, NULL);
+    wl_callback_add_listener(st.frame_cb, &frame_listener, NULL);
     wl_surface_commit(st.surface);
 }
 
-static const struct wl_callback_listener frame_listener = { frame_done };
+static const struct wl_callback_listener frame_listener = { .done = frame_done };
 
 /* ── Layer surface ──────────────────────────────────────────── */
 
@@ -91,7 +92,8 @@ layer_closed(void *d, struct zwlr_layer_surface_v1 *ls)
 }
 
 static const struct zwlr_layer_surface_v1_listener layer_listener = {
-    layer_configure, layer_closed
+    .configure = layer_configure,
+    .closed    = layer_closed,
 };
 
 /* ── SHM buffer ─────────────────────────────────────────────── */
@@ -206,8 +208,8 @@ registry_global(void *d, struct wl_registry *reg,
         st.compositor = wl_registry_bind(reg, id, &wl_compositor_interface, 4);
     else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0 && !st.layer_shell)
         st.layer_shell = wl_registry_bind(reg, id, &zwlr_layer_shell_v1_interface, 4);
-    else if (strcmp(iface, wl_seat_interface.name)         == 0 && !st.seat)
-        st.seat = wl_registry_bind(reg, id, &wl_seat_interface, 9);
+    else if (strcmp(iface, wl_output_interface.name)       == 0 && !st.output)
+        st.output = wl_registry_bind(reg, id, &wl_output_interface, 3);
     else if (strcmp(iface, wl_shm_interface.name)          == 0 && !st.shm) {
         st.shm = wl_registry_bind(reg, id, &wl_shm_interface, 1);
         create_shm_buffer();
@@ -234,7 +236,7 @@ main(void)
     wl_registry_add_listener(reg, &reg_listener, NULL);
     wl_display_roundtrip(st.display);
 
-    if (!st.compositor || !st.layer_shell || !st.seat || !st.shm) {
+    if (!st.compositor || !st.layer_shell || !st.output || !st.shm) {
         fprintf(stderr, "trnscrl-layer: missing required globals\n");
         return 1;
     }
@@ -245,7 +247,7 @@ main(void)
     wl_callback_add_listener(st.frame_cb, &frame_listener, NULL);
 
     st.layer_surface = zwlr_layer_shell_v1_get_layer_surface(
-        st.layer_shell, st.surface, st.seat,
+        st.layer_shell, st.surface, st.output,
         ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "trnscrl");
     zwlr_layer_surface_v1_add_listener(st.layer_surface, &layer_listener, NULL);
 
@@ -314,7 +316,7 @@ main(void)
     if (st.frame_cb)      wl_callback_destroy(st.frame_cb);
     if (st.layer_surface) zwlr_layer_surface_v1_destroy(st.layer_surface);
     if (st.surface)       wl_surface_destroy(st.surface);
-    if (st.seat)          wl_seat_destroy(st.seat);
+    if (st.output)        wl_output_destroy(st.output);
     if (st.shm)           wl_shm_destroy(st.shm);
     if (st.layer_shell)   zwlr_layer_shell_v1_destroy(st.layer_shell);
     if (st.compositor)    wl_compositor_destroy(st.compositor);
