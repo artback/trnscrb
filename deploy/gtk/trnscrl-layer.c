@@ -31,6 +31,12 @@
 #include <wayland-client-protocol.h>
 #include <wlr-layer-shell-unstable-v1-client-protocol.h>
 
+/* Make stderr unbuffered so debug output always reaches journal. */
+static void make_unbuffered(void) {
+    setvbuf(stderr, NULL, _IONBF, 0);
+    setvbuf(stdout, NULL, _IONBF, 0);
+}
+
 /* Logical (unscaled) dimensions. Scale=1 always. */
 static const int PILL_W   = 156;
 static const int PILL_H   = 40;
@@ -243,6 +249,9 @@ static void draw(void) {
 
 int
 main(int argc, char *argv[]) {
+    make_unbuffered();
+    fprintf(stderr, "trnscrl-layer: starting\n");
+
     /* Parse --socket-path argument. */
     const char *sock_path = "/tmp/.trnscrl-sock";
     for (int i = 1; i < argc; i++) {
@@ -339,12 +348,17 @@ main(int argc, char *argv[]) {
             { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
+        fprintf(stderr, "trnscrl-layer: poll n=%d sock=%d way=%d\n",
+                n, pfd[0].revents, pfd[1].revents);
+        fflush(stderr);
         if (n <= 0) break;
 
         /* Process socket data. */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256];
             ssize_t r = recv(st.sock_fd, line, sizeof(line) - 1, 0);
+            fprintf(stderr, "trnscrl-layer: recv returned %zd errno=%d\n", r, errno);
+            fflush(stderr);
             if (r <= 0) break;
             line[r > 0 ? r : 0] = '\0';
 
