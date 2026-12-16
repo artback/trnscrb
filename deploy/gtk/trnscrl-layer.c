@@ -5,13 +5,17 @@
  * This program uses wl_shm at scale=1 — the same approach waybar
  * uses, which works reliably on Hyprland 0.57+.
  *
- * IPC via Unix socket (created at /tmp/.trnscrl-sock, controlled
- * by --socket-path N argument or default). Shell connects to this
- * socket and sends newline-delimited "state <0|1> [label]" messages.
+ * Protocol (stdin, line-delimited):
+ *   state <0|1> [label]
+ *     0 = idle, 1 = dictating. Optional label for recording text.
+ *
+ * This module is compiled standalone AND as part of the shell.
+ * When standalone, it uses fork+pipe+dup2 for stdin setup.
+ * When compiled as part of the shell (GTK layer mode), it uses
+ * the shell's GLib main loop for polling Wayland + pipe.
  */
 
 #define _GNU_SOURCE
-#include <arpa/inet.h>
 #include <cairo/cairo.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -21,22 +25,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <netinet/in.h>
 #include <sys/mman.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/un.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wayland-client-protocol.h>
 #include <wlr-layer-shell-unstable-v1-client-protocol.h>
-
-/* Make stderr unbuffered so debug output always reaches journal. */
-static void make_unbuffered(void) {
-    setvbuf(stderr, NULL, _IONBF, 0);
-    setvbuf(stdout, NULL, _IONBF, 0);
-}
 
 /* Logical (unscaled) dimensions. Scale=1 always. */
 static const int PILL_W   = 156;
@@ -44,6 +39,8 @@ static const int PILL_H   = 40;
 
 /* State. */
 enum { ST_IDLE, ST_DICTATING };
+
+/* --- State struct --------------------------------------------------------- */
 
 static struct {
     struct wl_display           *display;
@@ -58,7 +55,6 @@ static struct {
     cairo_t                     *cairo;
     cairo_surface_t             *cairo_surface;
     int                          shm_fd;
-    int                          sock_fd;          /* IPC socket */
     char                        *label;
     int                          state;
     int                          pulse;
@@ -167,7 +163,6 @@ static int *alloc_shm_buffer(size_t size, int *fd_out) {
 }
 
 static void draw(void) {
-    /* Recreate buffer when dimensions changed. */
     size_t stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, st.width);
     size_t size   = stride * st.height;
 
@@ -195,24 +190,22 @@ static void draw(void) {
     cairo_paint(st.cairo);
 
     /* Pill background. */
-    double radius = 12.0;
     double margin = 2.0;
     double pill_l = margin;
     double pill_t = (st.height - PILL_H) / 2.0;
     double pill_r = st.width - margin;
     double pill_b = pill_t + PILL_H;
 
-    /* Background color — dark pill. */
     cairo_set_source_rgba(st.cairo, 0.12, 0.12, 0.12, 1.0);
-    cairo_move_to(st.cairo, pill_l + radius, pill_t);
-    cairo_line_to(st.cairo, pill_r - radius, pill_t);
-    cairo_arc(st.cairo, pill_r - radius, pill_t + radius, radius, -M_PI_2, 0);
-    cairo_line_to(st.cairo, pill_r, pill_b - radius);
-    cairo_arc(st.cairo, pill_r - radius, pill_b - radius, radius, 0, M_PI_2);
-    cairo_line_to(st.cairo, pill_l + radius, pill_b);
-    cairo_arc(st.cairo, pill_l + radius, pill_b - radius, radius, M_PI_2, M_PI);
-    cairo_line_to(st.cairo, pill_l, pill_t + radius);
-    cairo_arc(st.cairo, pill_l + radius, pill_t + radius, radius, M_PI, M_PI_2);
+    cairo_move_to(st.cairo, pill_l + 12.0, pill_t);
+    cairo_line_to(st.cairo, pill_r - 12.0, pill_t);
+    cairo_arc(st.cairo, pill_r - 12.0, pill_t + 12.0, 12.0, -M_PI_2, 0);
+    cairo_line_to(st.cairo, pill_r, pill_b - 12.0);
+    cairo_arc(st.cairo, pill_r - 12.0, pill_b - 12.0, 12.0, 0, M_PI_2);
+    cairo_line_to(st.cairo, pill_l + 12.0, pill_b);
+    cairo_arc(st.cairo, pill_l + 12.0, pill_b - 12.0, 12.0, M_PI_2, M_PI);
+    cairo_line_to(st.cairo, pill_l, pill_t + 12.0);
+    cairo_arc(st.cairo, pill_l + 12.0, pill_t + 12.0, 12.0, M_PI, M_PI_2);
     cairo_close_path(st.cairo);
     cairo_fill(st.cairo);
 
@@ -246,60 +239,15 @@ static void draw(void) {
     wl_surface_damage_buffer(st.surface, 0, 0, INT32_MAX, INT32_MAX);
 }
 
-/* --- main ----------------------------------------------------------------- */
+/* --- Wayland init (shared between standalone and in-process modes) ---------- */
 
+/* Initialize the HUD layer surface. Returns 0 on success. */
 int
-main(int argc, char *argv[]) {
-    make_unbuffered();
-    fprintf(stderr, "trnscrl-layer: starting\n");
-
-    /* Parse --socket-path argument. */
-    const char *sock_path = "/tmp/.trnscrl-sock";
-    for (int i = 1; i < argc; i++) {
-        if (strncmp(argv[i], "--socket-path=", 14) == 0) {
-            sock_path = argv[i] + 14;
-            break;
-        }
-        /* Also support --socket-path /path form */
-        if (strcmp(argv[i], "--socket-path") == 0 && i + 1 < argc) {
-            sock_path = argv[i + 1];
-            break;
-        }
-    }
-
-    /* Set up IPC socket BEFORE Wayland init — ensures the socket
-     * file is created and listening before any Wayland code can interfere. */
-    fprintf(stderr, "trnscrl-layer: setting up IPC socket\n");
-    fflush(stderr);
-    unlink(sock_path);
-    st.sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (st.sock_fd < 0) {
-        perror("trnscrl-layer: socket");
-        return 1;
-    }
-    struct sockaddr_un addr = { .sun_family = AF_UNIX };
-    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
-    addr.sun_path[sizeof(addr.sun_path) - 1] = 0;
-    fprintf(stderr, "trnscrl-layer: bind path=%s size=%zu\n", addr.sun_path, sizeof(addr));
-    fflush(stderr);
-    if (bind(st.sock_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        perror("trnscrl-layer: bind");
-        close(st.sock_fd);
-        return 1;
-    }
-    if (listen(st.sock_fd, 4) < 0) {
-        perror("trnscrl-layer: listen");
-        close(st.sock_fd);
-        return 1;
-    }
-    fprintf(stderr, "trnscrl-layer: listen ok, sock_fd=%d\n", st.sock_fd);
-    fflush(stderr);
-
-    /* Connect to Wayland display. */
+trnscrl_init(void) {
     st.display = wl_display_connect(NULL);
     if (!st.display) {
         fprintf(stderr, "trnscrl-layer: cannot connect to Wayland display\n");
-        return 1;
+        return -1;
     }
 
     /* Sync to confirm connection. */
@@ -316,7 +264,7 @@ main(int argc, char *argv[]) {
 
     if (!st.compositor || !st.layer_shell || !st.shm || !st.output) {
         fprintf(stderr, "trnscrl-layer: missing required Wayland interface\n");
-        return 1;
+        return -1;
     }
 
     /* Create wl_shm pool (dummy, actual pool created in draw()). */
@@ -336,53 +284,101 @@ main(int argc, char *argv[]) {
     wl_surface_commit(st.surface);
 
     /* Wait for initial configure. */
-    fprintf(stderr, "trnscrl-layer: waiting for configure\n");
-    fflush(stderr);
     wl_display_roundtrip(st.display);
-    fprintf(stderr, "trnscrl-layer: configure done, w=%d h=%d\n", st.width, st.height);
-    fflush(stderr);
     if (st.width == 0 || st.height == 0) {
         fprintf(stderr, "trnscrl-layer: no layer surface size\n");
-        return 1;
+        return -1;
     }
 
     /* Initial draw. */
-    fprintf(stderr, "trnscrl-layer: drawing\n");
-    fflush(stderr);
     draw();
-    fprintf(stderr, "trnscrl-layer: committing surface\n");
-    fflush(stderr);
     wl_surface_commit(st.surface);
-    fprintf(stderr, "trnscrl-layer: surface committed\n");
-    fflush(stderr);
 
-    fprintf(stderr, "trnscrl-layer: HUD layer ready, sock=%d\n", st.sock_fd);
-    fflush(stderr);
-
-    /* Main loop: poll on Wayland fd + socket fd, commit only on state change. */
+    /* Reset state. */
     st.state  = ST_IDLE;
     st.label  = NULL;
     st.pulse  = 0;
+
+    return 0;
+}
+
+/* Commit a state change. Call this from the main loop when state changes. */
+void
+trnscrl_commit(void) {
+    draw();
+    wl_surface_commit(st.surface);
+}
+
+/* Update label from incoming message. */
+void
+trnscrl_update_label(const char *text) {
+    free(st.label);
+    st.label = strdup(text);
+}
+
+/* Process a state message. Returns 0 if state changed, -1 if not. */
+int
+trnscrl_process_state(int s, const char *label) {
+    if (s != st.state) {
+        st.state = s;
+        st.pulse = 0;
+        if (label && label[0]) {
+            trnscrl_update_label(label);
+        }
+        return 1; /* state changed — caller should call trnscrl_commit() */
+    }
+    if (label && label[0]) {
+        trnscrl_update_label(label);
+    }
+    return 0; /* state unchanged */
+}
+
+/* Cleanup. */
+void
+trnscrl_cleanup(void) {
+    if (st.cairo)         cairo_destroy(st.cairo);
+    if (st.cairo_surface) cairo_surface_destroy(st.cairo_surface);
+    if (st.buffer)        wl_buffer_destroy(st.buffer);
+    if (st.pool)          wl_shm_pool_destroy(st.pool);
+    if (st.shm_fd >= 0)   close(st.shm_fd);
+    if (st.layer_surface) zwlr_layer_surface_v1_destroy(st.layer_surface);
+    if (st.surface)       wl_surface_destroy(st.surface);
+    if (st.output)        wl_output_destroy(st.output);
+    if (st.shm)           wl_shm_destroy(st.shm);
+    if (st.layer_shell)   zwlr_layer_shell_v1_destroy(st.layer_shell);
+    if (st.compositor)    wl_compositor_destroy(st.compositor);
+    wl_display_disconnect(st.display);
+}
+
+/* --- Standalone main ------------------------------------------------------ */
+
+int
+main(int argc, char *argv[]) {
+    make_unbuffered();
+    fprintf(stderr, "trnscrl-layer: starting\n");
+
+    if (trnscrl_init() < 0) return 1;
+
+    fprintf(stderr, "trnscrl-layer: HUD layer ready\n");
+    fflush(stderr);
+
+    /* Set stdin to non-blocking. */
+    fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
 
     int wayland_fd = wl_display_get_fd(st.display);
 
     while (1) {
         struct pollfd pfd[2] = {
-            { .fd = st.sock_fd,   .events = POLLIN },
+            { .fd = STDIN_FILENO, .events = POLLIN },
             { .fd = wayland_fd,   .events = POLLIN },
         };
         int n = poll(pfd, 2, -1);
-        fprintf(stderr, "trnscrl-layer: poll n=%d sock=%d way=%d\n",
-                n, pfd[0].revents, pfd[1].revents);
-        fflush(stderr);
         if (n <= 0) break;
 
-        /* Process socket data. */
+        /* Process stdin data (non-blocking read). */
         if (pfd[0].revents & (POLLIN | POLLHUP)) {
             char line[256];
-            ssize_t r = recv(st.sock_fd, line, sizeof(line) - 1, 0);
-            fprintf(stderr, "trnscrl-layer: recv returned %zd errno=%d\n", r, errno);
-            fflush(stderr);
+            ssize_t r = read(STDIN_FILENO, line, sizeof(line) - 1);
             if (r <= 0) break;
             line[r > 0 ? r : 0] = '\0';
 
@@ -392,21 +388,16 @@ main(int argc, char *argv[]) {
 
             int s;
             if (sscanf(line, "state %d", &s) >= 1) {
-                if (s != st.state) {
-                    st.state = s;
-                    st.pulse = 0;
+                /* Find label: skip "state ", skip digits, skip spaces. */
+                char *p = line + 5;
+                while (*p == ' ') p++;
+                while (*p >= '0' && *p <= '9') p++;
+                while (*p == ' ') p++;
+                char *label = p[0] ? p : NULL;
+                if (trnscrl_process_state(s, label)) {
                     draw();
                     wl_surface_commit(st.surface);
-                    while (wl_display_prepare_read(st.display) != 0)
-                        wl_display_dispatch_pending(st.display);
-                    wl_display_read_events(st.display);
-                    wl_display_dispatch_pending(st.display);
                 }
-                /* Extract optional label. */
-                char *sep = strstr(line, " ");
-                if (sep) {
-                    free(st.label);
-                    st.label = strdup(sep + 1);
                 }
             }
         }
@@ -420,20 +411,6 @@ main(int argc, char *argv[]) {
         }
     }
 
-    /* Cleanup. */
-    if (st.cairo)         cairo_destroy(st.cairo);
-    if (st.cairo_surface) cairo_surface_destroy(st.cairo_surface);
-    if (st.buffer)        wl_buffer_destroy(st.buffer);
-    if (st.pool)          wl_shm_pool_destroy(st.pool);
-    if (st.shm_fd >= 0)   close(st.shm_fd);
-    if (st.layer_surface) zwlr_layer_surface_v1_destroy(st.layer_surface);
-    if (st.surface)       wl_surface_destroy(st.surface);
-    if (st.output)        wl_output_destroy(st.output);
-    if (st.shm)           wl_shm_destroy(st.shm);
-    if (st.layer_shell)   zwlr_layer_shell_v1_destroy(st.layer_shell);
-    if (st.compositor)    wl_compositor_destroy(st.compositor);
-    if (st.sock_fd >= 0)  close(st.sock_fd);
-    unlink(sock_path);
-    wl_display_disconnect(st.display);
+    trnscrl_cleanup();
     return 0;
 }

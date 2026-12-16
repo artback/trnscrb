@@ -395,54 +395,52 @@ static void apply_state(Shell *shell, const char *state) {
  * GTK 4.24 always uses dmabuf at scale=2 on HiDPI.
  * trnscrl-layer uses wl_shm at scale=1 — the same approach waybar uses.
  *
- * IPC: trnscrl-layer creates a Unix domain socket; the shell connects to it.
- * No stdin pipe needed — avoids all fork/exec stdin inheritance issues. */
+ * IPC: pipe. Parent fork+execs child, child dup2s pipe read end to stdin.
+ * Shell writes "state <0|1> [label]\n" to pipe write end. */
 
 static int
 spawn_trnscrl_layer(Shell *shell) {
     if (shell->layer_pipe > 0) return 0;
-    
+
     const char *layer_bin = "/usr/local/bin/trnscrl-layer";
     if (!g_file_test(layer_bin, G_FILE_TEST_IS_EXECUTABLE)) {
         fprintf(stderr, "trnscrb-shell: trnscrl-layer not found at %s, using GTK fallback\n",
                 layer_bin);
         return -1;
     }
-    
-    const char *sock_path = "/tmp/.trnscrl-sock";
-    unlink(sock_path);
-    
-    /* Fork + exec with --socket-path argument.
-     * No stdin pipe, no FIFO, no fd inheritance tricks. */
+
+    /* Create anonymous pipe with close-on-exec for both ends. */
+    int pipefd[2];
+    if (pipe2(pipefd, O_CLOEXEC) != 0) {
+        perror("trnscrb-shell: pipe2");
+        return -1;
+    }
+
     pid_t pid = fork();
     if (pid < 0) {
         perror("trnscrb-shell: fork");
+        close(pipefd[0]);
+        close(pipefd[1]);
         return -1;
     }
     if (pid == 0) {
-        execl(layer_bin, "trnscrl-layer",
-              "--socket-path", sock_path, NULL);
+        /* Child: pipe read end -> stdin, then exec. */
+        close(pipefd[1]);
+        if (pipefd[0] != STDIN_FILENO) {
+            dup2(pipefd[0], STDIN_FILENO);
+            close(pipefd[0]);
+        }
+        execv(layer_bin, (char *const[]) { (char *)layer_bin, NULL });
         perror("trnscrb-shell: exec trnscrl-layer");
         _exit(1);
     }
-    
-    /* Parent: wait for the socket to appear, then connect. */
-    int retries = 50; /* 5 seconds max */
-    while (retries-- > 0) {
-        struct timespec ts = { .tv_nsec = 100 * 1000000L }; /* 100ms */
-        nanosleep(&ts, NULL);
-        int fd = open(sock_path, O_WRONLY);
-        if (fd >= 0) {
-            shell->layer_pipe = fd;
-            fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d, sock=%d)\n",
-                    pid, fd);
-            return 0;
-        }
-    }
-    
-    fprintf(stderr, "trnscrb-shell: trnscrl-layer socket never appeared\n");
-    kill(pid, SIGKILL);
-    return -1;
+
+    /* Parent: close read end, store write end. */
+    close(pipefd[0]);
+    shell->layer_pipe = pipefd[1];
+    fprintf(stderr, "trnscrb-shell: spawned trnscrl-layer (pid=%d, pipe=%d)\n",
+            pid, pipefd[1]);
+    return 0;
 }
 
 static void
