@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Trnscrb Meet Recorder",
+  "version": "0.1.0",
+  "description": "Record the Google Meet call in this tab into Trnscrb, only after you click the toolbar button. Trnscrb captures your system audio locally; nothing joins the call.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "contextMenus", "nativeMessaging", "scripting"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Record this Google Meet call with Trnscrb"
+  }
+}

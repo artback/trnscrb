@@ -95,6 +95,7 @@ let package = Package(
         .executable(name: "trnscrb-app", targets: ["TrnscrbApp"]),
         .executable(name: "trnscrb-server", targets: ["TrnscrbServer"]),
         .executable(name: "trnscrb-daemon", targets: ["TrnscrbDaemon"]),
+        .executable(name: "trnscrb-browser-host", targets: ["TrnscrbBrowserHost"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
@@ -146,6 +147,14 @@ let package = Package(
                 .product(name: "NIOPosix", package: "swift-nio"),
             ],
             path: "Sources/TrnscrbDaemon"
+        ),
+        // Chrome Native Messaging host: control-only bridge for the Meet
+        // extension. Owns its own SessionEngine (mic + system audio), so it
+        // works headless without the daemon.
+        .executableTarget(
+            name: "TrnscrbBrowserHost",
+            dependencies: ["TrnscrbCore"],
+            path: "Sources/TrnscrbBrowserHost"
         ),
         .executableTarget(
             name: "TrnscrbServer",

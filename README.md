@@ -52,6 +52,24 @@ the cursor:
 trnscrb config set dictation_ptt_key ctrl+shift+k
 ```
 
+## Google Meet (browser)
+
+Record the Meet call in a browser tab without joining it — nothing you do in
+the browser is visible to other participants; Trnscrb captures your *system
+audio* locally.
+
+```sh
+trnscrb browser install      # register the native host + copy the extension
+trnscrb browser test         # self-check the host speaks the frame protocol
+trnscrb browser uninstall    # remove the host registration
+```
+
+Then load the extension from `chrome://extensions` (Developer mode → *Load
+unpacked* → pick the stable copy at `~/.local/share/trnscrb/browser-extension`),
+open a Meet tab, and click the Trnscrb toolbar icon to start/stop. Transcripts
+land in the usual store tagged `Source: browser`. First run needs the Screen
+Recording permission for the `trnscrb-browser-host` binary, not the app.
+
 ## Settings
 
 ```sh
@@ -73,6 +91,9 @@ python swift/Scripts/export_search_embed.py    # writes ~/.config/trnscrb/models
 | `swift/Sources/TrnscrbApp` | menu-bar app (HUD, PTT, recorder) |
 | `swift/Sources/TrnscrbCli` | the `trnscrb` CLI and the stdio MCP server |
 | `swift/Sources/TrnscrbServer` | HTTP server for `trnscrb serve` |
+| `swift/Sources/TrnscrbDaemon` | Unix-socket daemon (GTK shell backend) |
+| `swift/Sources/TrnscrbBrowserHost` | Chrome native-messaging host (Meet capture) |
+| `browser/` | Meet extension + host-manifest template |
 | `swift/Sources/TrnscrbCore` | transcription, search, enrichment, storage |
 | `deploy/` | Dockerfile and Nomad job for the server |
 | `docs/` | project page and the client/server spec |
@@ -83,6 +104,7 @@ python swift/Scripts/export_search_embed.py    # writes ~/.config/trnscrb/models
 cd swift
 swift build -c release --product trnscrb
 swift build -c release --product trnscrb-server
+swift build -c release --product trnscrb-browser-host   # Meet host
 zsh build-app.sh            # produces swift/build/Trnscrb.app
 ```
 

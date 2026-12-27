@@ -1,0 +1,10 @@
+{
+  "_comment": "Chrome Native Messaging host manifest template. `trnscrb browser install` copies this to Chrome's NativeMessagingHosts dir with TRNSCRB_HOST_PATH (the trnscrb-browser-host binary) and CHROME_EXTENSION_ID filled in. Do not hand-edit the installed copy; re-run the installer instead.",
+  "name": "so.artback.trnscrb.meeting",
+  "description": "Trnscrb Google Meet recording (control-only; Trnscrb captures system audio locally)",
+  "path": "TRNSCRB_HOST_PATH",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://CHROME_EXTENSION_ID/"
+  ]
+}

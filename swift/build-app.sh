@@ -63,12 +63,14 @@ fi
 # Ensure build dir exists
 mkdir -p "${BUILD_DIR}"
 
-# 1. Build with SwiftPM (produces Release binary)
+# 1. Build with SwiftPM (produces Release binaries)
 echo "[1/4] Building with SwiftPM..."
 cd "${SCRIPT_DIR}"
 # --disable-sandbox: stop SwiftPM from applying its own (nested) manifest
 # sandbox, which macOS rejects when brew is already sandboxing the build.
 "${SWIFT_BIN}" build -c release --disable-sandbox --product trnscrb-app 2>&1
+# Chrome native-messaging host (control-only Meet recording).
+"${SWIFT_BIN}" build -c release --disable-sandbox --product trnscrb-browser-host 2>&1
 echo ""
 
 # Find the compiled binary
@@ -117,6 +119,30 @@ chmod +x "${APP_PATH}/Contents/MacOS/${APP_NAME}"
 
 # Copy Info.plist
 cp "${SCRIPT_DIR}/Info.plist" "${APP_PATH}/Contents/Info.plist"
+
+# Copy the Chrome native-messaging host + extension into the bundle. The host
+# must live OUTSIDE Contents/MacOS: a separately-signed helper keeps the app's
+# designated requirement stable (so TCC grants survive), and macOS shows its
+# own Screen-Recording prompt under the helper's identity.
+HOST_BIN="${SCRIPT_DIR}/.build/release/trnscrb-browser-host"
+if [[ -f "${HOST_BIN}" && -x "${HOST_BIN}" ]]; then
+    cp "${HOST_BIN}" "${APP_PATH}/Contents/Resources/trnscrb-browser-host"
+    chmod +x "${APP_PATH}/Contents/Resources/trnscrb-browser-host"
+    codesign --force --sign - "${APP_PATH}/Contents/Resources/trnscrb-browser-host" 2>/dev/null || true
+    echo "  ✓ trnscrb-browser-host bundled"
+    # Ship the extension + host-manifest template next to it.
+    if [[ -d "${SCRIPT_DIR}/../browser/extension" ]]; then
+        cp -R "${SCRIPT_DIR}/../browser/extension" \
+              "${APP_PATH}/Contents/Resources/trnscrb-browser-extension"
+        if [[ -f "${SCRIPT_DIR}/../browser/host-manifest.json" ]]; then
+            cp "${SCRIPT_DIR}/../browser/host-manifest.json" \
+               "${APP_PATH}/Contents/Resources/trnscrb-host-manifest.json"
+        fi
+        echo "  ✓ Meet extension bundled (browser/extension)"
+    fi
+else
+    echo "  ⚠ trnscrb-browser-host not built — Meet extension will not work"
+fi
 
 # 2b. Generate app icon (optional — .app works without it)
 ICON_DIR="${SCRIPT_DIR}/icons"
@@ -239,6 +265,12 @@ if [[ -f "${APP_PATH}/Contents/Info.plist" ]]; then
     echo "  ✓ Info.plist present"
 else
     echo "  ✗ Info.plist missing"
+fi
+
+if [[ -x "${APP_PATH}/Contents/Resources/trnscrb-browser-host" ]]; then
+    echo "  ✓ trnscrb-browser-host bundled"
+else
+    echo "  ⚠ trnscrb-browser-host missing (Meet extension unavailable)"
 fi
 
 if [[ "$(uname -m)" == "arm64" ]]; then
