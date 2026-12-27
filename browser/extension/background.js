@@ -2,10 +2,15 @@
 //
 // This extension never captures audio. It only:
 //   1. verifies the active tab is a Google Meet call,
-//   2. tells the local trnscrb daemon (through the Chrome native-messaging
-//      host) to start/stop a meeting session that captures *system audio*
+//   2. tells the local trnscrb daemon (through the native-messaging host)
+//      to start/stop a meeting session that captures *system audio*
 //      on this machine,
 //   3. auto-stops when the call ends.
+//
+// Works in every Chromium browser (Chrome, Edge, Brave, Opera, …) and in
+// Firefox (load it as an unlisted add-on). Safari has no native-messaging
+// API at all — use the loopback Meet-control page there instead
+// (`trnscrb browser meet` → http://127.0.0.1:8765/meet), or the PTT shortcut.
 //
 // Nothing joins the call and no meeting data leaves the machine.
 //
@@ -16,6 +21,10 @@
 
 const HOST_NAME = "so.artback.trnscrb.meeting";
 const MENU_STOP = "trnscrb-meeting-stop";
+
+// Firefox exposes the WebExtension API as `browser`; Chromium also exposes
+// a `browser` alias, but some builds (old Edge) only have `chrome`.
+const api = globalThis.browser ?? globalThis.chrome;
 
 // ---------------------------------------------------------------------------
 // Meet URL validation
@@ -68,7 +77,7 @@ function makeController() {
 
   function quietTab(tabId) {
     if (!Number.isInteger(tabId)) return;
-    chrome.scripting
+    api.scripting
       .executeScript({
         target: { tabId },
         func: () => {
@@ -82,7 +91,7 @@ function makeController() {
   // (a missing control never implies the call ended).
   function primeTab(tabId) {
     if (!Number.isInteger(tabId)) return;
-    chrome.scripting
+    api.scripting
       .executeScript({
         target: { tabId },
         files: ["content.js"],
@@ -101,7 +110,7 @@ function makeController() {
 
       let port;
       try {
-        port = chrome.runtime.connectNative(HOST_NAME);
+        port = api.runtime.connectNative(HOST_NAME);
       } catch (e) {
         clearTimeout(timer);
         transition("error", `Could not open the Trnscrb host: ${e.message}`);
@@ -132,7 +141,7 @@ function makeController() {
 
       port.onDisconnect.addListener(() => {
         clearTimeout(timer);
-        const err = chrome.runtime.lastError;
+        const err = api.runtime.lastError;
         if (err) {
           const hint = /host not found/i.test(err.message)
             ? "Run `trnscrb browser install` to register the Trnscrb host."
@@ -198,7 +207,7 @@ function makeController() {
   }
 
   function updateMenu() {
-    chrome.contextMenus
+    api.contextMenus
       .update(MENU_STOP, {
         enabled: !!(link && link.state === "recording"),
       })
@@ -206,10 +215,10 @@ function makeController() {
   }
 
   async function setBadge(text) {
-    try { await chrome.action.setBadgeText({ text }); } catch {}
+    try { await api.action.setBadgeText({ text }); } catch {}
   }
   async function setTitle(title) {
-    try { await chrome.action.setTitle({ title }); } catch {}
+    try { await api.action.setTitle({ title }); } catch {}
   }
 
   return { toolbar, stop, ended, active: () => !!(link && link.state === "recording") };
@@ -221,13 +230,13 @@ function makeController() {
 
 const controller = makeController();
 
-chrome.action.onClicked.addListener((tab) => {
+api.action.onClicked.addListener((tab) => {
   void controller.toolbar(tab);
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  void chrome.contextMenus.removeAll().then(() => {
-    chrome.contextMenus.create({
+api.runtime.onInstalled.addListener(() => {
+  void api.contextMenus.removeAll().then(() => {
+    api.contextMenus.create({
       id: MENU_STOP,
       title: "Stop Trnscrb recording",
       contexts: ["action"],
@@ -236,7 +245,7 @@ chrome.runtime.onInstalled.addListener(() => {
   }).catch(() => {});
 });
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+api.runtime.onMessage.addListener((message, sender) => {
   if (!message || typeof message !== "object") return;
   if (message.type === "trnscrb_meeting_ended") {
     controller.ended({ id: sender.tab?.id });
@@ -246,11 +255,11 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   }
 });
 
-chrome.tabs.onUpdated.addListener((tabId, change) => {
+api.tabs.onUpdated.addListener((tabId, change) => {
   // Navigating away from the call (including the "you left the meeting"
   // reload) should release the recording.
   if (change.status === "loading" || change.url) {
-    void chrome.tabs.get(tabId).then((tab) => {
+    void api.tabs.get(tabId).then((tab) => {
       if (!meetingUrl(tab?.url)) controller.ended({ id: tabId });
     }).catch(() => {});
   }

@@ -1,9 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Trnscrb Meet Recorder",
-  "version": "0.1.0",
-  "description": "Record the Google Meet call in this tab into Trnscrb, only after you click the toolbar button. Trnscrb captures your system audio locally; nothing joins the call.",
+  "version": "0.2.0",
+  "description": "Record the Google Meet call in this tab into Trnscrb, only after you click the toolbar button. Trnscrb captures your system audio locally; nothing joins the call. Works in Chrome, Edge, Brave, Opera and Firefox; Safari uses the Trnscrb web extension instead.",
   "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxZNhDo1maAum58qWwc7njEnEt2BcMaqhBnS1owB/zdC+6705LgJ0jDHJ4TIRGWcGxNQCyEFYo24AcvKTZePKgmdD1lL/dHlj12j+hw2cfxJ0iCbpMcjm57PoY+KbPRVnympeAroKTJQEDkPbwChxrJPwJG6K+xfYutTTWTwmMnoqrQ3BHBOrh1RVs+4LEle/lxcQxW/Hor3JNfp7aisl5pSKjZxBkxuPcFk/vivZpHK9p4fX+Gna1hO3l+f3QlsGNULnj0wNr8ncEWG1UfcF83wkG2M+/7xF7IIsEcXVfdO7yYRxiHBoTxaNH2gTX2FREO+QvjaG0cJ4+gIolgaznwIDAQAB",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "trnscrb-meeting@artback.org",
+      "strict_min_version": "102.0"
+    }
+  },
   "permissions": ["activeTab", "contextMenus", "nativeMessaging", "scripting"],
   "background": {
     "service_worker": "background.js",

@@ -59,14 +59,34 @@ the browser is visible to other participants; Trnscrb captures your *system
 audio* locally.
 
 ```sh
-trnscrb browser install      # register the native host + copy the extension
+trnscrb browser install      # register the native host with every supported
+                             # browser (Chrome, Edge, Brave, Opera, Firefox)
 trnscrb browser test         # self-check the host speaks the frame protocol
+trnscrb browser meet         # print the loopback Meet-control URL (Safari)
 trnscrb browser uninstall    # remove the host registration
 ```
 
-Then load the extension from `chrome://extensions` (Developer mode → *Load
-unpacked* → pick the stable copy at `~/.local/share/trnscrb/browser-extension`),
-open a Meet tab, and click the Trnscrb toolbar icon to start/stop. Transcripts
+`browser install` writes one native-host manifest into each browser's own
+`NativeMessagingHosts` dir and copies the extension to a stable location
+(`~/.local/share/trnscrb/browser-extension`). The extension id is
+**deterministic** — it is derived from the `key` pinned in
+`browser/extension/manifest.json`, so the same id is registered everywhere
+without pasting anything.
+
+- **Chromium browsers** (Chrome, Edge, Brave, Opera): load unpacked from
+  `chrome://extensions` / `edge://extensions` / `brave://extensions`
+  (Developer mode → *Load unpacked* → pick the stable copy).
+- **Firefox**: `about:debugging` → *This Firefox* → *Load Temporary Add-on…*
+  → pick `browser/extension/manifest.json` (the add-on id is pinned in the
+  manifest's `browser_specific_settings.gecko.id`; temporary add-ons do not
+  survive a restart — for a permanent install, sign it or use a
+  distribution build).
+- **Safari** (and any browser without native messaging): open the loopback
+  control page — `trnscrb browser meet` prints `http://127.0.0.1:8765/meet`.
+  Start `trnscrb serve` first; the page starts/stops a recording over
+  127.0.0.1 using the same token-auth the sync server already uses.
+
+Open a Meet tab, click the Trnscrb toolbar icon to start/stop. Transcripts
 land in the usual store tagged `Source: browser`. First run needs the Screen
 Recording permission for the `trnscrb-browser-host` binary, not the app.
 
@@ -92,8 +112,8 @@ python swift/Scripts/export_search_embed.py    # writes ~/.config/trnscrb/models
 | `swift/Sources/TrnscrbCli` | the `trnscrb` CLI and the stdio MCP server |
 | `swift/Sources/TrnscrbServer` | HTTP server for `trnscrb serve` |
 | `swift/Sources/TrnscrbDaemon` | Unix-socket daemon (GTK shell backend) |
-| `swift/Sources/TrnscrbBrowserHost` | Chrome native-messaging host (Meet capture) |
-| `browser/` | Meet extension + host-manifest template |
+| `swift/Sources/TrnscrbBrowserHost` | native-messaging host for Meet capture (Chrome/Edge/Brave/Opera/Firefox) |
+| `browser/` | Meet extension + Chromium/Firefox host-manifest templates |
 | `swift/Sources/TrnscrbCore` | transcription, search, enrichment, storage |
 | `deploy/` | Dockerfile and Nomad job for the server |
 | `docs/` | project page and the client/server spec |
