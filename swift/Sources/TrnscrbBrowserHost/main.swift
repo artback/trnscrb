@@ -77,13 +77,25 @@ private func sendEvent(_ event: HostEvent, message: String? = nil,
 @main
 struct TrnscrbBrowserHost {
     static func main() throws {
-        // Chrome passes the launching extension's origin as argv[1]. Chrome
-        // also enforces allowed_origins before launching the host, so this is
-        // defence-in-depth, not the security boundary.
-        if CommandLine.arguments.count >= 2,
-           !CommandLine.arguments[1].hasPrefix("chrome-extension://") {
-            FileHandle.standardError.write(
-                Data("trnscrb-browser-host: unexpected origin \(CommandLine.arguments[1])\n".utf8))
+        // argv[1] differs per browser engine:
+        //   Chromium (Chrome/Edge/Brave/Opera): the extension origin,
+        //     "chrome-extension://<id>".
+        //   Firefox: the full path to the host manifest, plus (newer
+        //     Firefoxes) the add-on id.
+        // The browser enforces allowed_origins / allowed_extensions before
+        // launching the host, so this check is defence-in-depth, not the
+        // security boundary.
+        if CommandLine.arguments.count >= 2 {
+            let arg = CommandLine.arguments[1]
+            if arg.hasPrefix("chrome-extension://") {
+                // Chromium origin — fine.
+            } else if CommandLine.arguments.count >= 3,
+                      CommandLine.arguments[2].hasPrefix("trnscrb-meeting@") {
+                // Firefox: manifest path + our add-on id.
+            } else {
+                FileHandle.standardError.write(
+                    Data("trnscrb-browser-host: unexpected origin \(arg)\n".utf8))
+            }
         }
 
         let paths = StoragePaths.standard

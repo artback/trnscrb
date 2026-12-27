@@ -100,8 +100,12 @@ class Trnscrb < Formula
     ext = app / "Contents" / "Resources" / "trnscrb-browser-extension"
     (share_root / "extension").mkpath
     system "cp", "-R", (ext.to_s + "/."), (share_root / "extension").to_s if ext.exist?
-    manifest = app / "Contents" / "Resources" / "trnscrb-host-manifest.json"
-    system "cp", manifest.to_s, (share_root / "host-manifest.json").to_s if manifest.exist?
+    # Both the Chromium and Gecko (Firefox) host-manifest templates go to
+    # share/trnscrb for `trnscrb browser install`.
+    for tmpl in ["host-manifest.json", "host-manifest-gecko.json"]
+      manifest = app / "Contents" / "Resources" / "trnscrb-#{tmpl}"
+      system "cp", manifest.to_s, (share_root / tmpl).to_s if manifest.exist?
+    end
   end
 
   def caveats

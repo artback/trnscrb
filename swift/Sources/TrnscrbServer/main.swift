@@ -63,6 +63,58 @@ func aCtx(_ paths: TrnscrbCore.StoragePaths) -> TrnscrbCore.ActionItemsContext {
     TrnscrbCore.ActionItemsContext.standard(paths: paths)
 }
 
+// MARK: - Loopback Meet control (Safari + any browser)
+
+/// Quiet notifier: the headless server must not spawn `osascript` /
+/// `notify-send` (TCC prompts could block an engine queue, and the /meet
+/// page surfaces state to the user anyway).
+private struct QuietNotifier: TrnscrbCore.Notifier {
+    func notify(title: String, body: String) {}
+}
+
+/// Owns the server-side meeting session for the loopback Meet-control page.
+/// A browser (Safari has no native messaging, but this works for any browser)
+/// POSTs start/stop over 127.0.0.1; the engine records *system audio* on this
+/// machine and writes the transcript to the normal Trnscrb store — exactly
+/// what the native-messaging host does, minus the browser-to-host channel.
+/// One instance per server process, shared by every connection; the
+/// `SessionEngine` is internally locked, so it is safe to drive from NIO
+/// event-loop threads.
+final class MeetingController: @unchecked Sendable {
+    private let engine: TrnscrbCore.SessionEngine
+    private let lock = NSLock()
+    private var finished: (ok: Bool, path: URL?, error: String?)?
+
+    init(paths: TrnscrbCore.StoragePaths) {
+        let engine = TrnscrbCore.SessionEngine(paths: paths, notifier: QuietNotifier())
+        // Capture self weakly: the controller is owned by the server process
+        // (it lives as long as the server), and the engine's callback must
+        // not keep a second strong path to it. The controller owns the engine.
+        self.engine = engine
+        engine.onMeetingFinished = { [weak self] done, url, err in
+            self?.recordFinished(done, url, err)
+        }
+    }
+    private func recordFinished(_ ok: Bool, _ path: URL?, _ error: String?) {
+        lock.lock(); finished = (ok, path, error); lock.unlock()
+    }
+
+    func start(name: String?) -> Bool {
+        lock.lock(); finished = nil; lock.unlock()
+        return engine.startMeeting(name: name ?? "meet", source: "browser", systemAudio: true)
+    }
+    func stop() { engine.stopMeeting() }
+
+    func status() -> [String: Any] {
+        var out = engine.status()
+        lock.lock(); let fin = finished; lock.unlock()
+        if let fin {
+            out["finished"] = ["ok": fin.ok, "path": fin.path?.path ?? "", "error": fin.error ?? ""]
+        }
+        return out
+    }
+}
+
 // MARK: - JSON builder (no Codable required)
 
 enum J {
@@ -118,8 +170,14 @@ final class RequestHandler: ChannelInboundHandler {
     var head: HTTPRequestHead?
     var bodyBuf: ByteBuffer?
     let cfg: Config
+    /// Shared across every connection so the /meet control page and the
+    /// native host agree on one session. Owned by the server process.
+    let meeting: MeetingController
 
-    init(cfg: Config) { self.cfg = cfg }
+    init(cfg: Config, meeting: MeetingController) {
+        self.cfg = cfg
+        self.meeting = meeting
+    }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         let part = unwrapInboundIn(data)
@@ -168,6 +226,110 @@ final class RequestHandler: ChannelInboundHandler {
         buf.writeBytes(bytes)
         ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buf))), promise: nil)
         ctx.flush()
+    }
+
+    /// Self-contained HTML page (the loopback Meet-control UI). Inlined so the
+    /// server has no asset files to ship; served on 127.0.0.1 only.
+    private func respHTML(_ ctx: ChannelHandlerContext,
+                          _ status: HTTPResponseStatus,
+                          _ html: String) {
+        let bytes = html.utf8
+        var buf = ctx.channel.allocator.buffer(capacity: bytes.count + 256)
+        buf.writeString("HTTP/1.1 \(status.code) \(status.reasonPhrase)\r\n")
+        buf.writeString("content-type: text/html; charset=utf-8\r\n")
+        buf.writeString("access-control-allow-origin: *\r\n")
+        buf.writeString("content-length: \(bytes.count)\r\n")
+        buf.writeString("\r\n")
+        buf.writeBytes(bytes)
+        ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buf))), promise: nil)
+        ctx.flush()
+    }
+
+    /// Build the /meet control page. Token is injected server-side so the
+    /// page's own fetch() calls are authenticated without the user typing it.
+    private func meetPage(token: String) -> String {
+        let tok = token.isEmpty ? "" : token
+        return """
+        <!doctype html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Trnscrb — Meet control</title>
+        <style>
+          :root { color-scheme: dark; }
+          body { font: 15px/1.5 -apple-system, system-ui, sans-serif;
+                 max-width: 460px; margin: 40px auto; padding: 0 16px; color: #e6e6e6; }
+          h1 { font-size: 20px; }
+          .row { display: flex; gap: 12px; margin: 18px 0; }
+          button { font: inherit; padding: 10px 16px; border-radius: 8px;
+                   border: 1px solid #444; background: #222; color: #eee; cursor: pointer; }
+          button:disabled { opacity: .5; cursor: not-allowed; }
+          #rec { background: #3a1414; border-color: #a33; }
+          #rec.on { background: #7a1f1f; }
+          #stop { background: #14301a; border-color: #3a5; }
+          #status { min-height: 24px; color: #aaa; }
+          .hint { color: #888; font-size: 13px; margin-top: 24px; }
+          .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+                 background: #555; margin-right: 6px; vertical-align: middle; }
+          .dot.on { background: #f44; box-shadow: 0 0 6px #f44; }
+        </style>
+        </head>
+        <body>
+          <h1>Trnscrb — Meet</h1>
+          <p>Control a Google Meet recording on this Mac from any browser.
+             Recording captures <b>system audio</b> locally; nothing joins the call.</p>
+          <div class="row">
+            <button id="rec"><span class="dot"></span> Record this meeting</button>
+            <button id="stop" disabled>Stop</button>
+          </div>
+          <div id="status">Idle</div>
+          <p class="hint">Loopback only (127.0.0.1). Same mechanism as the Chrome
+             native-messaging extension. If the server isn't running, start it:
+             <code>trnscrb serve</code>.</p>
+        <script>
+        (function () {
+          const token = "\(tok)";
+          const auth = { "Content-Type": "application/json" };
+          if (token) auth["Authorization"] = "Bearer " + token;
+          async function api(path, method, body) {
+            const r = await fetch(path, {
+              method: method || "GET",
+              headers: auth,
+              body: body ? JSON.stringify(body) : undefined,
+            });
+            return r.status === 200 ? r.json() : null;
+          }
+          const recBtn = document.getElementById("rec");
+          const stopBtn = document.getElementById("stop");
+          const status = document.getElementById("status");
+          const dot = recBtn.querySelector(".dot");
+          function render(state, extra) {
+            const on = state === "recording" || state === "transcribing";
+            dot.classList.toggle("on", on);
+            recBtn.disabled = on;
+            stopBtn.disabled = !on;
+            recBtn.classList.toggle("on", on);
+            status.textContent = (on ? "● Recording " : "Idle") + (extra || "") +
+              (extra ? (state === "transcribing" ? " — transcribing…" : "") : "");
+          }
+          async function refresh() {
+            const s = await api("/api/meeting", "GET");
+            if (!s) { status.textContent = "Server not reachable — is `trnscrb serve` running?"; return; }
+            render(s.state || "idle");
+          }
+          recBtn.onclick = async () => {
+            const s = await api("/api/meeting/start", "POST", { name: "meet", source: "browser", systemAudio: true });
+            render(s && s.ok ? "recording" : "error");
+          };
+          stopBtn.onclick = async () => { await api("/api/meeting/stop", "POST", {}); };
+          setInterval(refresh, 1500);
+          refresh();
+        })();
+        </script>
+        </body>
+        </html>
+        """
     }
 
     // ── Routing ──────────────────────────────────────────────
@@ -305,6 +467,41 @@ final class RequestHandler: ChannelInboundHandler {
                 ]),
             ]))
 
+        // Loopback Meet control (Safari + any browser). The page is served
+        // through the same token gate as everything else; the page's own
+        // fetches carry the injected Bearer token.
+        case (.GET, "/meet"):
+            respHTML(ctx, .ok, meetPage(token: cfg.token ?? ""))
+
+        case (.GET, "/api/meeting"):
+            let status = meeting.status()
+            respJSON(ctx, .ok, .dict([
+                "state": .str(status["state"] as? String ?? "idle"),
+                "meeting": .str(status["meeting"] as? String ?? ""),
+                "source": .str(status["source"] as? String ?? ""),
+                "started_at": status["started_at"].map { .num(Int($0 as? Double ?? 0)) } ?? .null,
+                "finished": (status["finished"] as? [String: Any]).map {
+                    .dict([
+                        "ok": .bool($0["ok"] as? Bool ?? false),
+                        "path": .str($0["path"] as? String ?? ""),
+                        "error": .str($0["error"] as? String ?? ""),
+                    ])
+                } ?? .null,
+            ]))
+
+        case (.POST, "/api/meeting/start"):
+            let obj = try? JSONDecoder().decode([String: String].self, from: bodyData)
+            let name = obj?["name"]
+            let started = meeting.start(name: name)
+            respJSON(ctx, started ? .created : .badRequest, .dict([
+                "ok": .bool(started),
+                "state": .str(started ? "recording" : "recording-already-active"),
+            ]))
+
+        case (.POST, "/api/meeting/stop"):
+            meeting.stop()
+            respJSON(ctx, .ok, .dict(["ok": .bool(true), "state": .str("stopping")]))
+
         default:
             respJSON(ctx, .notFound, .dict(["error": .str("not found")]))
         }
@@ -322,6 +519,11 @@ struct TrnscrbServerMain {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer { try! group.syncShutdownGracefully() }
 
+        // One controller (and thus one meeting session) per server process,
+        // shared by every connection — the /meet page and any direct
+        // /api/meeting callers must see the same session.
+        let meeting = MeetingController(paths: storagePaths(cfg))
+
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(.socketOption(.so_reuseaddr), value: 1)
@@ -329,7 +531,7 @@ struct TrnscrbServerMain {
                 channel.pipeline.addHandler(
                     ByteToMessageHandler(HTTPRequestDecoder()))
                     .flatMap { channel.pipeline.addHandler(HTTPResponseEncoder()) }
-                    .flatMap { channel.pipeline.addHandler(RequestHandler(cfg: cfg)) }
+                    .flatMap { channel.pipeline.addHandler(RequestHandler(cfg: cfg, meeting: meeting)) }
             }
 
         do {

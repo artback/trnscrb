@@ -17,8 +17,12 @@
     /^the call has ended\.?!?$/i,
   ];
 
+  // Firefox exposes the WebExtension API as `browser`; Chromium content
+  // scripts have `chrome` (and also `browser` on recent versions).
+  const ext = globalThis.browser ?? globalThis.chrome;
+
   function ended() {
-    void chrome.runtime
+    void ext.runtime
       .sendMessage({ type: "trnscrb_meeting_ended" })
       .catch(() => {});
   }

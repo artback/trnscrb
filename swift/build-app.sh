@@ -134,10 +134,12 @@ if [[ -f "${HOST_BIN}" && -x "${HOST_BIN}" ]]; then
     if [[ -d "${SCRIPT_DIR}/../browser/extension" ]]; then
         cp -R "${SCRIPT_DIR}/../browser/extension" \
               "${APP_PATH}/Contents/Resources/trnscrb-browser-extension"
-        if [[ -f "${SCRIPT_DIR}/../browser/host-manifest.json" ]]; then
-            cp "${SCRIPT_DIR}/../browser/host-manifest.json" \
-               "${APP_PATH}/Contents/Resources/trnscrb-host-manifest.json"
-        fi
+        for tmpl in host-manifest.json host-manifest-gecko.json; do
+            if [[ -f "${SCRIPT_DIR}/../browser/$tmpl" ]]; then
+                cp "${SCRIPT_DIR}/../browser/$tmpl" \
+                   "${APP_PATH}/Contents/Resources/trnscrb-${tmpl}"
+            fi
+        done
         echo "  ✓ Meet extension bundled (browser/extension)"
     fi
 else

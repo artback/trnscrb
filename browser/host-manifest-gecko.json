@@ -1,0 +1,10 @@
+{
+  "_comment": "Firefox (gecko) native-messaging host manifest template. `trnscrb browser install` copies this to Firefox's NativeMessagingHosts dir with TRNSCRB_HOST_PATH and FIREFOX_EXTENSION_ID filled in. Firefox identifies allowed extensions by add-on id (`allowed_extensions`), not by origin. Do not hand-edit the installed copy; re-run the installer instead.",
+  "name": "so.artback.trnscrb.meeting",
+  "description": "Trnscrb Google Meet recording (control-only; Trnscrb captures system audio locally)",
+  "path": "TRNSCRB_HOST_PATH",
+  "type": "stdio",
+  "allowed_extensions": [
+    "FIREFOX_EXTENSION_ID"
+  ]
+}

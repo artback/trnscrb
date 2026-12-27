@@ -3,11 +3,12 @@ import Foundation
 /// Compact pure-Swift SHA1 (RFC 2104).
 ///
 /// Matches CPython `hashlib.sha1` byte-for-byte. Used by ActionItems for
-/// `_item_id` (first 10 hex chars of SHA1 digest).
+/// `_item_id` (first 10 hex chars of SHA1 digest), and by the CLI to derive
+/// the deterministic Chromium extension id from the pinned manifest key.
 
-enum SHA1 {
+public enum SHA1 {
     /// SHA1 hex digest of `data`.
-    static func digest(_ data: Data) -> String {
+    public static func digest(_ data: Data) -> String {
         var h0: UInt32 = 0x67452301, h1: UInt32 = 0xEFCDAB89, h2: UInt32 = 0x98BADCFE
         var h3: UInt32 = 0x10325476, h4: UInt32 = 0xC3D2E1F0
 
@@ -60,8 +61,21 @@ enum SHA1 {
         return String(format: "%08x%08x%08x%08x%08x", h0, h1, h2, h3, h4)
     }
 
+    /// Raw 20-byte SHA1 digest of `data` (unhexed).
+    public static func bytes(_ data: Data) -> Data {
+        let hex = digest(data)
+        var out = Data()
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            if let b = UInt8(hex[idx..<next], radix: 16) { out.append(b) }
+            idx = next
+        }
+        return out
+    }
+
     /// First 10 hex chars of SHA1 digest.
-    static func shortHex(_ data: Data) -> String {
+    public static func shortHex(_ data: Data) -> String {
         String(digest(data).prefix(10))
     }
 }

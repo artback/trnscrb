@@ -2838,37 +2838,69 @@ private func cmdSpec(_ args: [String]) {
 
 // MARK: - browser
 
-/// Chrome extension installer: registers the Trnscrb native host with Chrome
-/// and prints how to load the unpacked extension. The extension itself
-/// (browser/extension) stays under the user's control — we only write the
-/// native host registration, the one piece Chrome must find on disk.
+/// Meet-extension installer: registers the Trnscrb native host with every
+/// supported browser (Chromium family + Firefox) and prints how to load the
+/// unpacked extension. The extension itself (browser/extension) stays under
+/// the user's control — we only write the native-host registration, the one
+/// piece each browser must find on disk. Safari has no native messaging, so
+/// it uses the loopback HTTP control page instead (`browser meet`).
 private func cmdBrowser(_ args: [String]) {
     switch args.first ?? "help" {
     case "install": browserInstall()
     case "uninstall": browserUninstall()
     case "test": browserTest()
+    case "meet": browserMeet()
     default:
         print("""
-        browser <sub>            Chrome Meet extension (Google Meet recording)
-          install               Register the Trnscrb native host with Chrome
-          test                  Self-check the host's frame protocol (no Chrome needed)
+        browser <sub>            Meet extension + native host (Google Meet recording)
+          install               Register the Trnscrb native host with all supported
+                                browsers (Chrome, Edge, Brave, Opera, Firefox)
+          meet                  Print the loopback Meet-control URL (Safari + fallback)
+          test                  Self-check the host's frame protocol (no browser needed)
           uninstall             Remove the Trnscrb native host registration
         """)
     }
 }
 
-private func chromeNativeHostDir() -> URL {
-    let home = URL(fileURLWithPath: NSHomeDirectory())
+/// Every browser the Trnscrb Meet extension can control. All of these speak
+/// the WebExtension `runtime.connectNative` protocol, so the *same* host
+/// binary serves them all — the only difference is where each browser looks
+/// for the host-manifest JSON and how the extension is identified:
+///   Chromium browsers: manifest in the browser's own `NativeMessagingHosts`
+///     dir; allowed by `allowed_origins` (the loaded extension's 32-char id).
+///   Firefox: manifest in the shared Mozilla `NativeMessagingHosts` dir;
+///     allowed by `allowed_extensions` (the add-on id from the manifest's
+///     `browser_specific_settings.gecko.id`).
+/// The manifest filename must be `<host name>.json` on every engine.
+/// Safari has no native-messaging API at all — it uses the loopback HTTP
+/// control page (see `trnscrb browser meet` / the server's `GET /meet`).
+private struct BrowserTarget {
+    let label: String
+    let engine: Engine
+    /// Home-relative path of this browser's native-host manifest dir.
+    let hostDir: String
+    enum Engine { case chromium, gecko }
+    var hostDirURL: URL {
+        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(hostDir)
+    }
     #if os(macOS)
-    return home.appendingPathComponent(
-        "Library/Application Support/Google/Chrome/NativeMessagingHosts")
+    static let all: [BrowserTarget] = [
+        BrowserTarget(label: "Chrome",  engine: .chromium, hostDir: "Library/Application Support/Google/Chrome/NativeMessagingHosts"),
+        BrowserTarget(label: "Edge",    engine: .chromium, hostDir: "Library/Application Support/Microsoft Edge/NativeMessagingHosts"),
+        BrowserTarget(label: "Brave",   engine: .chromium, hostDir: "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+        BrowserTarget(label: "Opera",   engine: .chromium, hostDir: "Library/Application Support/Opera/NativeMessagingHosts"),
+        BrowserTarget(label: "Firefox", engine: .gecko,    hostDir: "Library/Application Support/Mozilla/NativeMessagingHosts"),
+    ]
     #else
-    return home.appendingPathComponent(".config/google-chrome/NativeMessagingHosts")
+    static let all: [BrowserTarget] = [
+        BrowserTarget(label: "Chrome",   engine: .chromium, hostDir: ".config/google-chrome/NativeMessagingHosts"),
+        BrowserTarget(label: "Chromium", engine: .chromium, hostDir: ".config/chromium/NativeMessagingHosts"),
+        BrowserTarget(label: "Edge",     engine: .chromium, hostDir: ".config/microsoft-edge/NativeMessagingHosts"),
+        BrowserTarget(label: "Brave",    engine: .chromium, hostDir: ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+        BrowserTarget(label: "Opera",    engine: .chromium, hostDir: ".config/opera/NativeMessagingHosts"),
+        BrowserTarget(label: "Firefox",  engine: .gecko,    hostDir: ".mozilla/native-messaging-hosts"),
+    ]
     #endif
-}
-
-private func trnscrbHostManifestURL() -> URL {
-    chromeNativeHostDir().appendingPathComponent("so.artback.trnscrb.meeting.json")
 }
 
 private func resolveBrowserHostBinary() -> URL? {
@@ -2899,17 +2931,27 @@ private func resolveBrowserHostBinary() -> URL? {
 /// The host-manifest.json template, found in this order:
 ///   1. next to a Homebrew-installed trnscrb  (<prefix>/share/trnscrb/)
 ///   2. in the dev checkout running the CLI    (./browser/host-manifest.json)
-private func hostManifestTemplate() -> URL? {
+/// The native-host manifest *template* for an engine, found in this order:
+///   1. next to a Homebrew-installed trnscrb  (<prefix>/share/trnscrb/)
+///   2. in the dev checkout running the CLI    (./browser/host-manifest.json)
+/// The Chromium and Gecko templates are the two files `browser/` ships;
+/// they differ only in how they name the allowed extension (`allowed_origins`
+/// vs `allowed_extensions`).
+private func hostManifestTemplate(_ engine: BrowserTarget.Engine) -> URL? {
+    let file: String
+    switch engine {
+    case .chromium: file = "host-manifest.json"
+    case .gecko:    file = "host-manifest-gecko.json"
+    }
     let execDir = URL(fileURLWithPath: CommandLine.arguments[0])
         .deletingLastPathComponent()
     let candidates = [
         // `trnscrb` (the CLI) and `trnscrb-browser-host` live in the same
-        // bin/ dir for brew installs; the formula puts the template in
+        // bin/ dir for brew installs; the formula puts the templates in
         // share/trnscrb next to it.
-        execDir
-            .appendingPathComponent("../share/trnscrb/host-manifest.json"),
+        execDir.appendingPathComponent("../share/trnscrb/\(file)"),
         URL(fileURLWithPath: FileManager.default.currentDirectoryPath
-            + "/browser/host-manifest.json"),
+            + "/browser/\(file)"),
     ]
     for candidate in candidates where FileManager.default.isReadableFile(atPath: candidate.path) {
         return candidate
@@ -2917,16 +2959,71 @@ private func hostManifestTemplate() -> URL? {
     return nil
 }
 
-private func browserInstall() {
-    let manifestDir = chromeNativeHostDir()
-    do {
-        try FileManager.default.createDirectory(
-            at: manifestDir, withIntermediateDirectories: true)
-    } catch {
-        err("Could not create \(manifestDir.path): \(error)")
-        return
+/// The deterministic Chromium extension id, derived from the extension
+/// manifest's `key` the same way Chrome does. Because the key is pinned in
+/// the manifest, `trnscrb browser install` never has to ask for a pasted id
+/// and registers the *same* id in every Chromium browser. Firefox identifies
+/// the add-on by the explicit `browser_specific_settings.gecko.id` instead.
+private func deterministicExtensionIDs() -> (chromium: String?, gecko: String?) {
+    // The extension manifest lives next to the host-manifest templates.
+    guard let templateDir = hostManifestTemplate(.chromium)?.deletingLastPathComponent()
+        ?? hostManifestTemplate(.gecko)?.deletingLastPathComponent() else {
+        return (nil, nil)
     }
+    let manifestURL = templateDir.appendingPathComponent("extension/manifest.json")
+    guard let data = try? Data(contentsOf: manifestURL),
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return (nil, nil) }
+    // gecko id is explicit.
+    var gecko: String? = nil
+    if let bss = obj["browser_specific_settings"] as? [String: Any],
+       let geckoObj = bss["gecko"] as? [String: Any],
+       let id = geckoObj["id"] as? String {
+        gecko = id
+    }
+    // chromium id = base36(int(sha1(pubkey_der)[0..<16], big)). The 16-byte
+    // prefix is 128 bits, so this must not go through a 64-bit Int (it would
+    // overflow/wrap and produce the wrong id). Use base36 over the big-endian
+    // bytes directly.
+    var chromium: String? = nil
+    if let key = obj["key"] as? String,
+       let der = Data(base64Encoded: key) {
+        let digest = TrnscrbCore.SHA1.bytes(der)
+        if digest.count >= 16 {
+            let prefix = Array(digest[digest.startIndex..<(digest.startIndex + 16)])
+            chromium = base36(prefix)
+        }
+    }
+    return (chromium, gecko)
+}
 
+/// Big-endian byte array → base36 string (a, then b…z). Repeatedly divides by
+/// 36 using byte-array long-division so it is correct for any width (the
+/// Chromium id needs 128 bits, which does not fit a 64-bit Int).
+private func base36(_ bytes: [UInt8]) -> String {
+    let digits = Array("0123456789abcdefghijklmnopqrstuvwxyz")
+    var value = bytes
+    while value.count > 1, value.first == 0 { value.removeFirst() }
+    if value.isEmpty || (value.count == 1 && value[0] == 0) { return "0" }
+    var out: [Character] = []
+    var n = value
+    while n.count > 1 || n[n.count - 1] != 0 {
+        var remainder: UInt32 = 0
+        var quotient: [UInt8] = []
+        for b in n {
+            // running = (prev remainder << 8) | byte; max 35*256+255 < UInt32.max
+            let running = (remainder << 8) | UInt32(b)
+            quotient.append(UInt8(running / 36))
+            remainder = running % 36
+        }
+        while quotient.count > 1, quotient.first == 0 { quotient.removeFirst() }
+        out.append(digits[Int(remainder)])
+        n = quotient
+    }
+    return String(out.reversed())
+}
+
+private func browserInstall() {
     guard let hostBinary = resolveBrowserHostBinary() else {
         err("""
         trnscrb-browser-host binary not found.
@@ -2935,13 +3032,22 @@ private func browserInstall() {
         """)
         return
     }
+    let ids = deterministicExtensionIDs()
+    guard let chromiumId = ids.chromium, !chromiumId.isEmpty else {
+        err("""
+        Could not derive the extension id from the manifest key.
+        Re-run from the repo (browser/extension/manifest.json must be present).
+        """)
+        return
+    }
+    let geckoId = ids.gecko ?? "trnscrb-meeting@artback.org"
 
     // Give the unpacked extension a stable home: copying it out of
-    // /opt/homebrew (which brew upgrades rewrite) keeps its Chrome id and
-    // the registered host working across `brew upgrade`.
+    // /opt/homebrew (which brew upgrades rewrite) keeps its loaded id — and
+    // therefore the registered host — working across `brew upgrade`.
     let extensionDest = URL(fileURLWithPath: NSHomeDirectory())
         .appendingPathComponent(".local/share/trnscrb/browser-extension")
-    if let template = hostManifestTemplate() {
+    if let template = hostManifestTemplate(.chromium) {
         // The extension folder sits next to host-manifest.json.
         let templateDir = template.deletingLastPathComponent()
         let extensionSource = templateDir.appendingPathComponent("extension")
@@ -2959,49 +3065,68 @@ private func browserInstall() {
         }
     }
 
-    guard let template = hostManifestTemplate(),
-          var manifestText = try? String(contentsOf: template, encoding: .utf8) else {
-        err("host-manifest.json template not found (expected browser/host-manifest.json).")
-        return
+    // Write one host manifest into every browser's own NativeMessagingHosts
+    // dir. The manifest filename must be the host's `name` (<name>.json).
+    var installed: [String] = []
+    for target in BrowserTarget.all {
+        let manifestText: String
+        if target.engine == .gecko {
+            guard let template = hostManifestTemplate(.gecko),
+                  var text = try? String(contentsOf: template, encoding: .utf8) else {
+                print("  ⚠ \(target.label): host-manifest-gecko.json template not found, skipping")
+                continue
+            }
+            text = text
+                .replacingOccurrences(of: "TRNSCRB_HOST_PATH", with: hostBinary.path)
+                .replacingOccurrences(of: "FIREFOX_EXTENSION_ID", with: geckoId)
+            manifestText = text
+        } else {
+            guard let template = hostManifestTemplate(.chromium),
+                  var text = try? String(contentsOf: template, encoding: .utf8) else {
+                print("  ⚠ \(target.label): host-manifest.json template not found, skipping")
+                continue
+            }
+            text = text
+                .replacingOccurrences(of: "TRNSCRB_HOST_PATH", with: hostBinary.path)
+                .replacingOccurrences(of: "CHROME_EXTENSION_ID", with: chromiumId)
+            manifestText = text
+        }
+        let dir = target.hostDirURL
+        do {
+            try FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true)
+        } catch {
+            print("  ⚠ \(target.label): could not create \(dir.path): \(error.localizedDescription), skipping")
+            continue
+        }
+        let manifestURL = dir.appendingPathComponent("so.artback.trnscrb.meeting.json")
+        do {
+            try manifestText.write(to: manifestURL, atomically: true, encoding: .utf8)
+            installed.append(target.label)
+            print("  ✓ \(target.label) → \(manifestURL.path)")
+        } catch {
+            print("  ⚠ \(target.label): could not write \(manifestURL.path): \(error.localizedDescription)")
+        }
     }
-    manifestText = manifestText.replacingOccurrences(
-        of: "TRNSCRB_HOST_PATH", with: hostBinary.path)
 
-    // allowed_origins must name the *loaded* extension's id. Reuse the id
-    // from a previously installed host manifest; otherwise ask once.
-    var extId = existingExtensionId() ?? ""
-    if extId.isEmpty {
-        print("Load the extension once (chrome://extensions → Developer mode →")
-        print("Load unpacked → pick \(extensionDest.path), the stable copy")
-        print("made above — or the browser/extension folder of your checkout),")
-        print("then paste its 32-character id:")
-        print("id: ", terminator: "")
-        let line = readLine()?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) ?? ""
-        extId = line.hasPrefix("chrome-extension://")
-            ? String(line.dropFirst("chrome-extension://".count))
-            : line
-    }
-    guard extId.count == 32 else {
-        err("That does not look like a 32-character extension id: \(extId)")
-        return
-    }
-    manifestText = manifestText.replacingOccurrences(
-        of: "CHROME_EXTENSION_ID", with: extId)
-
-    let manifestURL = trnscrbHostManifestURL()
-    do {
-        try manifestText.write(to: manifestURL, atomically: true, encoding: .utf8)
-    } catch {
-        err("Could not write \(manifestURL.path): \(error)")
-        return
+    if installed.isEmpty {
+        err("No browser host manifests were written (no templates found?).")
     }
 
     print("""
 
-    Native host registered:
-      \(manifestURL.path)
-        -> \(hostBinary.path)
-      allowed origin: chrome-extension://\(extId)/
+    Native host registered for: \(installed.joined(separator: ", "))
+      host binary: \(hostBinary.path)
+      Chromium id: \(chromiumId)
+      Firefox id:  \(geckoId)
+
+    Load the extension in each browser you use (the id is deterministic —
+    the same key in the manifest gives the same id everywhere):
+      Chrome/Edge/Brave/Opera: <browser>://extensions → Developer mode →
+        Load unpacked → pick \(extensionDest.path) (the stable copy made
+        above, or the browser/extension folder of your checkout).
+      Firefox: about:debugging → This Firefox → Load Temporary Add-on…
+        → pick browser/extension/manifest.json (or the stable copy).
 
     To record: open a Google Meet tab, click the Trnscrb toolbar icon.
     First run needs macOS permission for the *host* binary:
@@ -3009,27 +3134,36 @@ private func browserInstall() {
       (grant to trnscrb-browser-host). Without it the meeting records
       your mic only, not the other participants.
 
+    Safari (no native messaging): use the loopback control page —
+      trnscrb browser meet
+
     Self-check:  trnscrb browser test   (verifies the host speaks the
     native-messaging frame protocol)
     """)
 }
 
-/// Read the extension id back out of an already-installed host manifest, so
-/// a re-run of `trnscrb browser install` doesn't ask for it again.
-private func existingExtensionId() -> String? {
-    let url = trnscrbHostManifestURL()
-    guard FileManager.default.isReadableFile(atPath: url.path),
-          let data = try? Data(contentsOf: url),
-          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let origins = root["allowed_origins"] as? [String] else { return nil }
-    for origin in origins {
-        if origin.hasPrefix("chrome-extension://") {
-            let id = origin.dropFirst("chrome-extension://".count)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if id.count == 32 { return String(id) }
-        }
-    }
-    return nil
+/// The loopback Meet-control URL for browsers that can't speak native
+/// messaging (chiefly Safari). The server's `GET /meet` page + meeting
+/// control endpoints live on the same 127.0.0.1, token-auth'd HTTP server
+/// as `trnscrb serve` (defaults 127.0.0.1:8765), so nothing new has to run.
+private func browserMeet() {
+    // `trnscrb serve` binds 127.0.0.1:8765 by default (it doesn't persist
+    // host/port), and persists the auth token as `server_token`.
+    let host = "127.0.0.1"
+    let port = 8765
+    let token = Settings.get("server_token")?.string ?? ""
+    let url = "http://\(host):\(port)/meet"
+    print("""
+    Loopback Meet control (Safari + any browser):
+      \(url)
+
+    Start the server first (same one as `trnscrb serve`, on \(host):\(port)):
+      trnscrb serve
+    Then open the URL above in any browser (Safari included). No native
+    messaging is involved — the page talks to the local Trnscrb server over
+    127.0.0.1 and sends meeting start/stop commands.
+    \(token.isEmpty ? "  (token not set yet — `trnscrb serve` generates one on first run)" : "  token: \(token)")
+    """)
 }
 
 /// Self-check without Chrome: spawn the host and read its first frame.
@@ -3106,14 +3240,18 @@ private func browserTest() {
 }
 
 private func browserUninstall() {
-    let manifestURL = trnscrbHostManifestURL()
-    do {
-        try FileManager.default.removeItem(at: manifestURL)
-        print("Removed \(manifestURL.path)")
-        print("Unpack the extension again or delete it from chrome://extensions.")
-    } catch {
-        print("No registration found at \(manifestURL.path)")
+    // Remove the host manifest from every browser's dir (idempotent).
+    for target in BrowserTarget.all {
+        let manifestURL = target.hostDirURL
+            .appendingPathComponent("so.artback.trnscrb.meeting.json")
+        do {
+            try FileManager.default.removeItem(at: manifestURL)
+            print("Removed \(manifestURL.path)")
+        } catch {
+            print("No registration found for \(target.label) at \(manifestURL.path)")
+        }
     }
+    print("Unpack the extension again or delete it from <browser>://extensions / about:debugging.")
 }
 
 // MARK: - Entry point
