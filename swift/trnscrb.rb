@@ -62,6 +62,46 @@ class Trnscrb < Formula
 
     system "cp", "-R", (swift_dir / "build/Trnscrb.app").to_s, prefix.to_s
     bin.write "exec open #{(prefix / "Trnscrb.app").to_s}\n"
+
+    # Chrome native-messaging host (Google Meet recording). Installed into
+    # bin/ at a STABLE path so the registered host manifest keeps working
+    # across upgrades; the extension + host-manifest template go to share/
+    # for `trnscrb browser install`.
+    app = prefix / "Trnscrb.app"
+    host = app / "Contents" / "Resources" / "trnscrb-browser-host"
+    if host.exist?
+      bin.install host
+      chmod 0o755, bin / "trnscrb-browser-host"
+
+      # The host links libctranslate2 (the auditwheel name at build time)
+      # and dlopens libonnxruntime.1.dylib for diarization — neither sits
+      # next to bin/, so install the runtimes under lib/trnscrb and point
+      # the host at them, the same way trnscrb-server does.
+      host_libs = (prefix / "lib" / "trnscrb").mkpath
+      deps = shell_output("otool -L #{bin / 'trnscrb-browser-host'}").lines.map(&:strip).drop(1)
+      ct2_dep = deps.find { |d| d.include?("ctranslate2") }
+      if ct2_dep
+        ct2_dylib = lib_dir.glob("ctranslate2.libs/libctranslate2*").first ||
+                    lib_dir.glob("ctranslate2/.dylibs/libctranslate2*").first
+        if ct2_dylib
+          host_libs.install ct2_dylib => "libctranslate2.dylib"
+          system "install_name_tool", "-change", ct2_dep,
+                 "@rpath/libctranslate2.dylib", (bin / "trnscrb-browser-host").to_s
+        end
+      end
+      onnx_dylib = lib_dir.glob("onnxruntime/capi/libonnxruntime*.dylib").first
+      if onnx_dylib
+        host_libs.install onnx_dylib => "libonnxruntime.1.dylib"
+      end
+      system "install_name_tool", "-add_rpath",
+             "@executable_path/../lib/trnscrb", (bin / "trnscrb-browser-host").to_s
+    end
+    share_root = (prefix / "share" / "trnscrb").mkpath
+    ext = app / "Contents" / "Resources" / "trnscrb-browser-extension"
+    (share_root / "extension").mkpath
+    system "cp", "-R", (ext.to_s + "/."), (share_root / "extension").to_s if ext.exist?
+    manifest = app / "Contents" / "Resources" / "trnscrb-host-manifest.json"
+    system "cp", manifest.to_s, (share_root / "host-manifest.json").to_s if manifest.exist?
   end
 
   def caveats
@@ -74,6 +114,9 @@ class Trnscrb < Formula
         Input Monitoring        the push-to-talk key
         Accessibility           typing dictation into your text box
         Automation              detecting a meeting tab in a browser
+
+      Google Meet recording (optional — `trnscrb browser install`):
+        Screen Recording      granted to trnscrb-browser-host, not the app
 
       After install:
         open #{prefix}/Trnscrb.app

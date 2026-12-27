@@ -47,9 +47,17 @@ public struct ShellNotifier: Notifier {
 public final class SessionEngine: @unchecked Sendable {
     public private(set) var state: SessionState = .idle
     public private(set) var meetingName: String?
+    /// Where the current session was started from ("browser" for the Meet
+    /// extension, nil for the menu bar / CLI / daemon shells).
+    public private(set) var meetingSource: String?
     public private(set) var startedAt: Date?
     /// Called on a background queue whenever `state` changes.
     public var onStateChange: ((SessionState) -> Void)?
+    /// Called on the engine queue when a meeting has been fully processed —
+    /// after transcription has written the transcript (success) or the audio
+    /// has been preserved (failure). Hosts that must stay alive until the
+    /// work is done (the Chrome native-messaging host) hook here.
+    public var onMeetingFinished: ((Bool, URL?, String?) -> Void)?
     /// Called on the engine queue with the final dictation text, after the
     /// note is saved. Shells that deliver dictation to the focused window
     /// (the macOS app's live typing, the daemon's Linux injection) hook here.
@@ -72,20 +80,36 @@ public final class SessionEngine: @unchecked Sendable {
     // MARK: - Meeting
 
     @discardableResult
-    public func startMeeting(name: String? = nil) -> Bool {
+    public func startMeeting(name: String? = nil, source: String? = nil,
+                             systemAudio: Bool = false) -> Bool {
         lock.lock()
         guard state == .idle else { lock.unlock(); return false }
         state = .recording
         meetingName = name ?? "meeting"
+        meetingSource = source
         startedAt = Date()
         let started = startedAt!
         let label = meetingName!
         lock.unlock()
 
         do {
+            // Browser-sourced (Meet) sessions record the other participants via
+            // ScreenCaptureKit system audio. `startSystemAudio` must run before
+            // `start` (it guards on `!_running`) and is a no-op off macOS.
+            if systemAudio {
+                recorder.startSystemAudio()
+                if #available(macOS 13.0, *) {
+                    if SystemAudioCapture.isSupported, !SystemAudioCapture.hasPermission {
+                        notifier.notify(
+                            title: "System audio off",
+                            body: "Grant Screen Recording to Trnscrb, then restart the meeting — recording mic only for now.")
+                    }
+                }
+            }
             try recorder.start()
         } catch {
             TrnscrbLog.shared.error("Recording failed: \(error)")
+            recorder.stopSystemAudio()
             setState(.idle)
             notifier.notify(title: "Recording failed", body: "\(error)")
             return false
@@ -105,12 +129,17 @@ public final class SessionEngine: @unchecked Sendable {
         guard state == .recording, let started = startedAt, let name = meetingName else {
             lock.unlock(); return
         }
+        // Capture the source under the lock, next to the name: it is cleared
+        // by `.idle`, and transcription runs after the state has moved on.
+        let source = meetingSource
         lock.unlock()
 
         guard let audio = recorder.stop() else {
+            recorder.stopSystemAudio()
             setState(.idle)
             return
         }
+        recorder.stopSystemAudio()
         Storage.clearLiveSession(paths: paths)
         setState(.transcribing)
         publish(.transcribing)
@@ -122,6 +151,7 @@ public final class SessionEngine: @unchecked Sendable {
                 let (out, count) = try transcribeFile(
                     audioFile: audio,
                     meetingName: name,
+                    source: source,
                     backend: self.backend(),
                     paths: self.paths)
                 TrnscrbLog.shared.info("Engine: transcribed \(count) segments -> \(out.lastPathComponent)")
@@ -129,12 +159,14 @@ public final class SessionEngine: @unchecked Sendable {
                     title: "Saved: \(name)",
                     body: "~/meeting-notes/\(out.lastPathComponent)")
                 _ = started
+                self.onMeetingFinished?(true, out, nil)
             } catch {
                 TrnscrbLog.shared.error("Engine: transcription failed: \(error)")
-                _ = Storage.preserveAudio(
+                let preserved = Storage.preserveAudio(
                     audio, meetingName: name, startedAt: started,
                     reason: "Transcription failed", paths: self.paths)
                 self.notifier.notify(title: "Transcription failed", body: "\(error)")
+                self.onMeetingFinished?(false, preserved, "\(error)")
             }
         }
     }
@@ -204,11 +236,13 @@ public final class SessionEngine: @unchecked Sendable {
         lock.lock()
         let snapshot = state
         let name = meetingName
+        let source = meetingSource
         let started = startedAt
         lock.unlock()
 
         var out: [String: Any] = ["state": snapshot.rawValue]
         if let name { out["meeting"] = name }
+        if let source { out["source"] = source }
         if let started { out["started_at"] = started.timeIntervalSince1970 }
         return out
     }
@@ -255,6 +289,7 @@ public final class SessionEngine: @unchecked Sendable {
         state = next
         if next == .idle {
             meetingName = nil
+            meetingSource = nil
             startedAt = nil
         }
         lock.unlock()

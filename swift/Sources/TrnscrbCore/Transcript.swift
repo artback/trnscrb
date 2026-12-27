@@ -240,6 +240,7 @@ public enum Transcript {
         segments: [TranscriptSegment],
         startedAt: Date,
         meetingName: String,
+        source: String? = nil,
         bookmarks: [Bookmark] = [],
         health: Analytics.CaptureHealth? = nil,
         aiSummary: String? = nil
@@ -250,6 +251,9 @@ public enum Transcript {
             "Date:    \(stamp(startedAt))",
             "Duration: \(duration)",
         ]
+        if let source, !source.isEmpty {
+            lines.append("Source:  \(source)")
+        }
 
         let block = (aiSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !block.isEmpty {

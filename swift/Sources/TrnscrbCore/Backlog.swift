@@ -181,6 +181,7 @@ public func learnVoices(
 public func transcribeFile(
     audioFile: URL,
     meetingName: String = "",
+    source: String? = nil,
     backend: TranscriberBackend,
     clusterVoices: Bool = false,
     settings: [String: Any] = [:],
@@ -219,7 +220,8 @@ public func transcribeFile(
     let text = Transcript.formatMeeting(
         segments: segments,
         startedAt: startedAt,
-        meetingName: actualName
+        meetingName: actualName,
+        source: source
     )
     let outPath = Storage.transcriptPath(meetingName: actualName, startedAt: startedAt, paths: paths)
     Storage.saveTranscript(outPath, text, paths: paths)

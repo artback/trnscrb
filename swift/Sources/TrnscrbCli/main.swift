@@ -159,6 +159,7 @@ func main() {
     case "glossary":       cmdGlossary(rest)
     case "ptt":            cmdPtt(rest)
     case "spec":           cmdSpec(rest)
+    case "browser":        cmdBrowser(rest)
     case "help":           print(usage)
     case "--version":      print("trnscrb \(VERSION)")
     default:
@@ -2833,6 +2834,286 @@ private func cmdSpec(_ args: [String]) {
     }
 
     print(asDefault ? UISpec.default.json : UISpec.load().json)
+}
+
+// MARK: - browser
+
+/// Chrome extension installer: registers the Trnscrb native host with Chrome
+/// and prints how to load the unpacked extension. The extension itself
+/// (browser/extension) stays under the user's control — we only write the
+/// native host registration, the one piece Chrome must find on disk.
+private func cmdBrowser(_ args: [String]) {
+    switch args.first ?? "help" {
+    case "install": browserInstall()
+    case "uninstall": browserUninstall()
+    case "test": browserTest()
+    default:
+        print("""
+        browser <sub>            Chrome Meet extension (Google Meet recording)
+          install               Register the Trnscrb native host with Chrome
+          test                  Self-check the host's frame protocol (no Chrome needed)
+          uninstall             Remove the Trnscrb native host registration
+        """)
+    }
+}
+
+private func chromeNativeHostDir() -> URL {
+    let home = URL(fileURLWithPath: NSHomeDirectory())
+    #if os(macOS)
+    return home.appendingPathComponent(
+        "Library/Application Support/Google/Chrome/NativeMessagingHosts")
+    #else
+    return home.appendingPathComponent(".config/google-chrome/NativeMessagingHosts")
+    #endif
+}
+
+private func trnscrbHostManifestURL() -> URL {
+    chromeNativeHostDir().appendingPathComponent("so.artback.trnscrb.meeting.json")
+}
+
+private func resolveBrowserHostBinary() -> URL? {
+    // Installed locations (packagers put the host next to the other binaries)
+    // first, then this repo's dev build, then PATH.
+    let candidates: [URL] = [
+        URL(fileURLWithPath: "/usr/local/bin/trnscrb-browser-host"),
+        URL(fileURLWithPath: "/opt/homebrew/bin/trnscrb-browser-host"),
+        URL(fileURLWithPath: "\(NSHomeDirectory())/.local/bin/trnscrb-browser-host"),
+        URL(fileURLWithPath: "swift/.build/release/trnscrb-browser-host"),
+        URL(fileURLWithPath: "swift/.build/debug/trnscrb-browser-host"),
+    ]
+    for candidate in candidates where FileManager.default.isExecutableFile(atPath: candidate.path) {
+        return candidate
+    }
+    if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+        for dir in pathEnv.split(separator: ":") {
+            let candidate = URL(fileURLWithPath: String(dir))
+                .appendingPathComponent("trnscrb-browser-host")
+            if FileManager.default.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+    }
+    return nil
+}
+
+/// The host-manifest.json template, found in this order:
+///   1. next to a Homebrew-installed trnscrb  (<prefix>/share/trnscrb/)
+///   2. in the dev checkout running the CLI    (./browser/host-manifest.json)
+private func hostManifestTemplate() -> URL? {
+    let execDir = URL(fileURLWithPath: CommandLine.arguments[0])
+        .deletingLastPathComponent()
+    let candidates = [
+        // `trnscrb` (the CLI) and `trnscrb-browser-host` live in the same
+        // bin/ dir for brew installs; the formula puts the template in
+        // share/trnscrb next to it.
+        execDir
+            .appendingPathComponent("../share/trnscrb/host-manifest.json"),
+        URL(fileURLWithPath: FileManager.default.currentDirectoryPath
+            + "/browser/host-manifest.json"),
+    ]
+    for candidate in candidates where FileManager.default.isReadableFile(atPath: candidate.path) {
+        return candidate
+    }
+    return nil
+}
+
+private func browserInstall() {
+    let manifestDir = chromeNativeHostDir()
+    do {
+        try FileManager.default.createDirectory(
+            at: manifestDir, withIntermediateDirectories: true)
+    } catch {
+        err("Could not create \(manifestDir.path): \(error)")
+        return
+    }
+
+    guard let hostBinary = resolveBrowserHostBinary() else {
+        err("""
+        trnscrb-browser-host binary not found.
+        Dev build:   cd swift && swift build -c release
+                    (produces swift/.build/release/trnscrb-browser-host)
+        """)
+        return
+    }
+
+    // Give the unpacked extension a stable home: copying it out of
+    // /opt/homebrew (which brew upgrades rewrite) keeps its Chrome id and
+    // the registered host working across `brew upgrade`.
+    let extensionDest = URL(fileURLWithPath: NSHomeDirectory())
+        .appendingPathComponent(".local/share/trnscrb/browser-extension")
+    if let template = hostManifestTemplate() {
+        // The extension folder sits next to host-manifest.json.
+        let templateDir = template.deletingLastPathComponent()
+        let extensionSource = templateDir.appendingPathComponent("extension")
+        if FileManager.default.fileExists(atPath: extensionSource.path) {
+            do {
+                try FileManager.default.createDirectory(
+                    at: extensionDest, withIntermediateDirectories: true)
+                try FileManager.default
+                    .copyItem(at: extensionSource, to: extensionDest)
+                print("  ✓ extension copied to \(extensionDest.path)")
+            } catch {
+                print("  ⚠ could not copy the extension: \(error.localizedDescription)")
+                print("    (load it from the folder it came from instead)")
+            }
+        }
+    }
+
+    guard let template = hostManifestTemplate(),
+          var manifestText = try? String(contentsOf: template, encoding: .utf8) else {
+        err("host-manifest.json template not found (expected browser/host-manifest.json).")
+        return
+    }
+    manifestText = manifestText.replacingOccurrences(
+        of: "TRNSCRB_HOST_PATH", with: hostBinary.path)
+
+    // allowed_origins must name the *loaded* extension's id. Reuse the id
+    // from a previously installed host manifest; otherwise ask once.
+    var extId = existingExtensionId() ?? ""
+    if extId.isEmpty {
+        print("Load the extension once (chrome://extensions → Developer mode →")
+        print("Load unpacked → pick \(extensionDest.path), the stable copy")
+        print("made above — or the browser/extension folder of your checkout),")
+        print("then paste its 32-character id:")
+        print("id: ", terminator: "")
+        let line = readLine()?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) ?? ""
+        extId = line.hasPrefix("chrome-extension://")
+            ? String(line.dropFirst("chrome-extension://".count))
+            : line
+    }
+    guard extId.count == 32 else {
+        err("That does not look like a 32-character extension id: \(extId)")
+        return
+    }
+    manifestText = manifestText.replacingOccurrences(
+        of: "CHROME_EXTENSION_ID", with: extId)
+
+    let manifestURL = trnscrbHostManifestURL()
+    do {
+        try manifestText.write(to: manifestURL, atomically: true, encoding: .utf8)
+    } catch {
+        err("Could not write \(manifestURL.path): \(error)")
+        return
+    }
+
+    print("""
+
+    Native host registered:
+      \(manifestURL.path)
+        -> \(hostBinary.path)
+      allowed origin: chrome-extension://\(extId)/
+
+    To record: open a Google Meet tab, click the Trnscrb toolbar icon.
+    First run needs macOS permission for the *host* binary:
+      System Settings → Privacy & Security → Screen Recording
+      (grant to trnscrb-browser-host). Without it the meeting records
+      your mic only, not the other participants.
+
+    Self-check:  trnscrb browser test   (verifies the host speaks the
+    native-messaging frame protocol)
+    """)
+}
+
+/// Read the extension id back out of an already-installed host manifest, so
+/// a re-run of `trnscrb browser install` doesn't ask for it again.
+private func existingExtensionId() -> String? {
+    let url = trnscrbHostManifestURL()
+    guard FileManager.default.isReadableFile(atPath: url.path),
+          let data = try? Data(contentsOf: url),
+          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let origins = root["allowed_origins"] as? [String] else { return nil }
+    for origin in origins {
+        if origin.hasPrefix("chrome-extension://") {
+            let id = origin.dropFirst("chrome-extension://".count)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if id.count == 32 { return String(id) }
+        }
+    }
+    return nil
+}
+
+/// Self-check without Chrome: spawn the host and read its first frame.
+/// The host emits `{"event":"connected"}` on startup and stays open until
+/// stdin closes — so we verify the handshake (framing included), then close
+/// the pipe and let it exit. Recording itself is not exercised (the real
+/// path needs a live Meet tab + permissions).
+private func browserTest() {
+    guard let hostBinary = resolveBrowserHostBinary() else {
+        err("trnscrb-browser-host not found (build it first: cd swift && swift build -c release).")
+        return
+    }
+    print("spawning \(hostBinary.path) …")
+    let process = Process()
+    process.executableURL = hostBinary
+    let stdinPipe = Pipe()
+    let stdoutPipe = Pipe()
+    process.standardInput = stdinPipe
+    process.standardOutput = stdoutPipe
+    process.standardError = FileHandle.standardError
+    do {
+        try process.run()
+    } catch {
+        err("could not spawn: \(error.localizedDescription)")
+        return
+    }
+
+    // Read exactly one native-messaging frame: [4-byte LE length][payload].
+    func readFrame() -> Data? {
+        let handle = stdoutPipe.fileHandleForReading
+        var lengthData = Data()
+        while lengthData.count < 4 {
+            let chunk = handle.availableData
+            if chunk.isEmpty { return nil }
+            lengthData.append(chunk)
+        }
+        let length = lengthData.withUnsafeBytes {
+            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self)))
+        }
+        guard length > 0 else { return nil }
+        var payload = Data()
+        while payload.count < length {
+            let chunk = handle.availableData
+            if chunk.isEmpty { return nil }
+            payload.append(chunk)
+        }
+        return payload
+    }
+
+    let deadline = Date().addingTimeInterval(10)
+    var connected = false
+    while Date() < deadline, !connected {
+        if let frame = readFrame(),
+           let obj = try? JSONSerialization.jsonObject(with: frame) as? [String: Any] {
+            if obj["event"] as? String == "connected" {
+                connected = true
+                print("  ✓ host responded with {event: connected}")
+            }
+        }
+        if !connected { usleep(10_000) }
+    }
+
+    // Close stdin so the host's read-loop exits (EOF) and it terminates.
+    try? stdinPipe.fileHandleForWriting.close()
+    if connected {
+        process.waitUntilExit()
+        print("  ✓ host exited cleanly after stdin close")
+        print("\nhost OK. To use: `trnscrb browser install`, then load the")
+        print("extension and click the toolbar icon on a Meet tab.")
+    } else {
+        err("no connected event within 10 s — host protocol check failed")
+        process.terminate()
+    }
+}
+
+private func browserUninstall() {
+    let manifestURL = trnscrbHostManifestURL()
+    do {
+        try FileManager.default.removeItem(at: manifestURL)
+        print("Removed \(manifestURL.path)")
+        print("Unpack the extension again or delete it from chrome://extensions.")
+    } catch {
+        print("No registration found at \(manifestURL.path)")
+    }
 }
 
 // MARK: - Entry point
